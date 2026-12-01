@@ -1,0 +1,188 @@
+using FluentValidation;
+using IMS.Application.Common.Exceptions;
+using IMS.Application.Common.Interfaces;
+using IMS.Domain.Entities.Catalog;
+using IMS.Domain.Entities.Purchasing;
+using IMS.Domain.Enums;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace IMS.Application.Features.Purchasing.Purchases.Commands
+{
+    /// <summary>Creates a draft when Id is 0; otherwise replaces a draft or returned purchase.</summary>
+    public class SavePurchaseCommand : IRequest<long>
+    {
+        public long Id { get; set; }
+
+        /// <summary>On update, the version that was read; a newer version on the server is not overwritten.</summary>
+        public int Version { get; set; }
+        public long SupplierId { get; set; }
+        public string? SupplierInvoiceNo { get; set; }
+        public DateOnly PurchaseDate { get; set; }
+        public string? Remarks { get; set; }
+        public List<PurchaseItemInput> Items { get; set; } = new();
+    }
+
+    public class PurchaseItemInput
+    {
+        public long ItemId { get; set; }
+        public long UnitId { get; set; }
+        public decimal Quantity { get; set; }
+        public decimal UnitPrice { get; set; }
+        public string? BatchNo { get; set; }
+        public DateOnly? ExpiryDate { get; set; }
+        public List<string> SerialNumbers { get; set; } = new();
+    }
+
+    public class SavePurchaseCommandValidator : AbstractValidator<SavePurchaseCommand>
+    {
+        public SavePurchaseCommandValidator()
+        {
+            RuleFor(x => x.SupplierInvoiceNo).MaximumLength(100);
+            RuleFor(x => x.Remarks).MaximumLength(1000);
+            RuleFor(x => x.PurchaseDate)
+                .Must(d => d.Year >= 2000 && d <= DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)))
+                .WithMessage("Purchase date is missing or in the future.");
+            RuleFor(x => x.Items).NotEmpty().Must(i => i == null || i.Count <= 500).WithMessage("At most 500 lines are allowed.");
+            RuleForEach(x => x.Items).ChildRules(line =>
+            {
+                line.RuleFor(l => l.Quantity).GreaterThan(0).LessThan(1_000_000_000).PrecisionScale(18, 3, true);
+                line.RuleFor(l => l.UnitPrice).GreaterThanOrEqualTo(0).LessThan(1_000_000_000).PrecisionScale(18, 4, true);
+                line.RuleFor(l => l.BatchNo).MaximumLength(100);
+                line.RuleFor(l => l.SerialNumbers).NotNull();
+                line.RuleForEach(l => l.SerialNumbers).NotEmpty().MaximumLength(100);
+            });
+        }
+    }
+
+    public class SavePurchaseCommandHandler : IRequestHandler<SavePurchaseCommand, long>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly IDocumentNumberService _numbers;
+        private readonly ICurrentUserService _currentUser;
+
+        public SavePurchaseCommandHandler(
+            IApplicationDbContext context, IDocumentNumberService numbers, ICurrentUserService currentUser)
+        {
+            _context = context;
+            _numbers = numbers;
+            _currentUser = currentUser;
+        }
+
+        public async Task<long> Handle(SavePurchaseCommand request, CancellationToken cancellationToken)
+        {
+            Purchase? purchase = null;
+            if (request.Id != 0)
+            {
+                purchase = await _context.Purchases.Include(p => p.Items)
+                    .FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken)
+                    ?? throw new NotFoundException(nameof(Purchase), request.Id);
+                if (!purchase.IsEditable)
+                    throw new BadRequestException($"A purchase in status {purchase.Status} cannot be changed.");
+                if (purchase.Version != request.Version)
+                    throw new BadRequestException("The purchase was changed by someone else. Please reload and try again.");
+            }
+
+            if (!await _context.Suppliers.AnyAsync(s => s.Id == request.SupplierId && s.IsActive, cancellationToken))
+                throw new BadRequestException("Supplier does not exist or is inactive.");
+
+            var invoiceNo = string.IsNullOrWhiteSpace(request.SupplierInvoiceNo)
+                ? null : request.SupplierInvoiceNo.Trim().ToUpperInvariant();
+            if (invoiceNo != null && await _context.Purchases.AnyAsync(p => p.Id != request.Id
+                    && p.SupplierId == request.SupplierId && p.SupplierInvoiceNo == invoiceNo
+                    && p.Status != PurchaseStatus.Rejected, cancellationToken))
+                throw new BadRequestException("This supplier invoice number is already entered.");
+
+            var lines = await BuildLinesAsync(request, cancellationToken);
+
+            if (purchase == null)
+            {
+                purchase = new Purchase
+                {
+                    ReferenceNo = await _numbers.NextAsync("PUR", request.PurchaseDate.Year, cancellationToken)
+                };
+                _context.Purchases.Add(purchase);
+            }
+
+            purchase.SupplierId = request.SupplierId;
+            purchase.SupplierInvoiceNo = invoiceNo;
+            purchase.PurchaseDate = request.PurchaseDate;
+            purchase.Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();
+            purchase.LastEditedBy = _currentUser.UserId;
+            purchase.Version++;
+            _context.PurchaseItems.RemoveRange(purchase.Items);
+            foreach (var line in lines)
+            {
+                line.Purchase = purchase;
+                _context.PurchaseItems.Add(line);
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+            return purchase.Id;
+        }
+
+        private async Task<List<PurchaseItem>> BuildLinesAsync(SavePurchaseCommand request, CancellationToken cancellationToken)
+        {
+            var itemIds = request.Items.Select(l => l.ItemId).Distinct().ToList();
+            var items = await _context.Items.AsNoTracking()
+                .Include(i => i.BaseUnit)
+                .Include(i => i.AlternateUnits).ThenInclude(u => u.Unit)
+                .Where(i => itemIds.Contains(i.Id))
+                .ToDictionaryAsync(i => i.Id, cancellationToken);
+
+            var serials = new HashSet<(long, string)>();
+            return request.Items.Select((line, index) => BuildLine(line, index + 1, items, serials)).ToList();
+        }
+
+        private static PurchaseItem BuildLine(
+            PurchaseItemInput line, int number, Dictionary<long, Item> items, HashSet<(long, string)> serials)
+        {
+            BadRequestException Error(string message) => new($"Line {number}: {message}");
+
+            if (!items.TryGetValue(line.ItemId, out var item) || !item.IsActive)
+                throw Error("item does not exist or is inactive.");
+
+            var alternate = item.AlternateUnits.FirstOrDefault(u => u.UnitId == line.UnitId);
+            if (alternate == null && line.UnitId != item.BaseUnitId)
+                throw Error($"{item.Name} cannot be bought in this unit.");
+            var unit = alternate?.Unit ?? item.BaseUnit;
+            var factor = alternate?.Factor ?? 1m;
+
+            var baseQuantity = line.Quantity * factor;
+            if (!unit.AllowsDecimal && line.Quantity % 1 != 0)
+                throw Error($"quantity in {unit.Name} must be a whole number.");
+            if (!item.BaseUnit.AllowsDecimal && baseQuantity % 1 != 0)
+                throw Error($"quantity in {item.BaseUnit.Name} must be a whole number.");
+            if (baseQuantity != Math.Round(baseQuantity, 3))
+                throw Error("quantity has too many decimals in the base unit.");
+
+            var batchNo = string.IsNullOrWhiteSpace(line.BatchNo) ? null : line.BatchNo.Trim();
+            var serialNumbers = line.SerialNumbers.Select(s => s.Trim().ToUpperInvariant()).ToList();
+
+            if ((item.TrackingMode == TrackingMode.Batch) != (batchNo != null))
+                throw Error(batchNo == null ? "batch number is required." : "item is not batch tracked.");
+            if (item.HasExpiry != (line.ExpiryDate != null))
+                throw Error(line.ExpiryDate == null ? "expiry date is required." : "item has no expiry date.");
+            if (item.TrackingMode != TrackingMode.Serial && serialNumbers.Count > 0)
+                throw Error("item is not serial tracked.");
+            if (item.TrackingMode == TrackingMode.Serial && serialNumbers.Count != baseQuantity)
+                throw Error($"{baseQuantity:0} serial numbers are required, {serialNumbers.Count} given.");
+            if (serialNumbers.FirstOrDefault(s => !serials.Add((item.Id, s))) is { } repeated)
+                throw Error($"serial number {repeated} is repeated.");
+
+            return new PurchaseItem
+            {
+                ItemId = item.Id,
+                UnitId = unit.Id,
+                Quantity = line.Quantity,
+                Factor = factor,
+                BaseQuantity = baseQuantity,
+                UnitPrice = line.UnitPrice,
+                LineTotal = Math.Round(line.Quantity * line.UnitPrice, 2, MidpointRounding.AwayFromZero),
+                BatchNo = batchNo,
+                ExpiryDate = line.ExpiryDate,
+                SerialNumbers = serialNumbers
+            };
+        }
+    }
+}

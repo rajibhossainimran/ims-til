@@ -1,0 +1,14 @@
+[Bb]in/
+[Oo]bj/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.log
+publish/
+TestResults/
+appsettings.Production.json
+secrets.json
+src/IMS.API/wwwroot/uploads/
+src/IMS.API/App_Data/

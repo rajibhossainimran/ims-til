@@ -1,0 +1,425 @@
+using System.Linq.Expressions;
+using FluentValidation;
+using IMS.Application.Common.Exceptions;
+using IMS.Application.Common.Interfaces;
+using IMS.Application.Common.Models;
+using IMS.Application.Features.Purchasing.Purchases;
+using IMS.Domain.Constants;
+using IMS.Domain.Entities.Identity;
+using IMS.Domain.Entities.Transfers;
+using IMS.Domain.Enums;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace IMS.Application.Features.Transfers
+{
+    public abstract class PagedQuery
+    {
+        public int PageNumber { get; set; } = 1;
+        public int PageSize { get; set; } = 20;
+    }
+
+    public abstract class PagedQueryValidator<T> : AbstractValidator<T> where T : PagedQuery
+    {
+        protected PagedQueryValidator()
+        {
+            RuleFor(x => x.PageNumber).InclusiveBetween(1, 1_000_000);
+            RuleFor(x => x.PageSize).InclusiveBetween(1, 200);
+        }
+    }
+
+    internal static class Paging
+    {
+        public static async Task<PaginatedList<T>> ToPageAsync<T>(this IQueryable<T> query, PagedQuery page, CancellationToken cancellationToken)
+        {
+            var total = await query.CountAsync(cancellationToken);
+            var items = await query.Skip((page.PageNumber - 1) * page.PageSize).Take(page.PageSize).ToListAsync(cancellationToken);
+            return new PaginatedList<T>(items, total, page.PageNumber, page.PageSize);
+        }
+    }
+
+    // ============= VOUCHER LIST =============
+    public class GetTransfersQuery : PagedQuery, IRequest<PaginatedList<TransferListDto>>
+    {
+        public DocumentType Type { get; set; }
+        public TransferStatus? Status { get; set; }
+        public long? FromStoreId { get; set; }
+        public long? ToStoreId { get; set; }
+        public string? Search { get; set; }
+    }
+
+    public class GetTransfersQueryValidator : PagedQueryValidator<GetTransfersQuery>
+    {
+    }
+
+    public class GetTransfersQueryHandler : IRequestHandler<GetTransfersQuery, PaginatedList<TransferListDto>>
+    {
+        private readonly TransferAccess _access;
+
+        public GetTransfersQueryHandler(TransferAccess access)
+        {
+            _access = access;
+        }
+
+        public async Task<PaginatedList<TransferListDto>> Handle(GetTransfersQuery request, CancellationToken cancellationToken)
+        {
+            var query = (await _access.VisibleAsync(request.Type)).AsNoTracking();
+            if (request.Status != null) query = query.Where(t => t.Status == request.Status);
+            if (request.FromStoreId != null) query = query.Where(t => t.FromStoreId == request.FromStoreId);
+            if (request.ToStoreId != null) query = query.Where(t => t.ToStoreId == request.ToStoreId);
+            if (!string.IsNullOrWhiteSpace(request.Search))
+            {
+                var search = request.Search.Trim().ToLower();
+                query = query.Where(t => t.VoucherNo.ToLower().Contains(search));
+            }
+            return await query.OrderByDescending(t => t.Id).Select(TransferProjection.ToListDto).ToPageAsync(request, cancellationToken);
+        }
+    }
+
+    // ============= WAITING FOR MY APPROVAL =============
+    public class GetMyPendingTransfersQuery : IRequest<List<TransferListDto>>
+    {
+        public DocumentType Type { get; set; }
+    }
+
+    public class GetMyPendingTransfersQueryHandler : IRequestHandler<GetMyPendingTransfersQuery, List<TransferListDto>>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly TransferAccess _access;
+
+        public GetMyPendingTransfersQueryHandler(IApplicationDbContext context, TransferAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<List<TransferListDto>> Handle(GetMyPendingTransfersQuery request, CancellationToken cancellationToken)
+        {
+            var userId = _access.UserId;
+            var myRoles = _context.UserRoles.Where(r => r.UserId == userId && r.User.IsActive);
+            var steps = _context.DocumentApprovalSteps.Where(s => s.DocumentType == request.Type);
+            return await (await _access.VisibleAsync(request.Type)).AsNoTracking()
+                .Where(t => t.Status == TransferStatus.Submitted
+                    && t.CreatedBy != userId && t.LastEditedBy != userId && t.SubmittedBy != userId)
+                .Where(t => !steps.Any(s => s.DocumentId == t.Id && s.Round == t.Round && s.ActedBy == userId))
+                .Where(t => steps.Any(s => s.DocumentId == t.Id && s.Round == t.Round && s.Action == null
+                    && myRoles.Any(r => r.RoleId == s.RoleId || r.Role.Name == Role.WellKnown.SuperAdmin)
+                    && !steps.Any(e => e.DocumentId == t.Id && e.Round == t.Round && e.Action == null && e.StepNumber < s.StepNumber)))
+                .OrderBy(t => t.Id)
+                .Select(TransferProjection.ToListDto)
+                .ToListAsync(cancellationToken);
+        }
+    }
+
+    // ============= VOUCHER =============
+    public class GetTransferQuery : IRequest<TransferDto>
+    {
+        public DocumentType Type { get; set; }
+        public long Id { get; set; }
+
+        /// <summary>Read as receiver instead of through the voucher permission.</summary>
+        public bool AsReceiver { get; set; }
+    }
+
+    public class GetTransferQueryHandler : IRequestHandler<GetTransferQuery, TransferDto>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly TransferAccess _access;
+
+        public GetTransferQueryHandler(IApplicationDbContext context, TransferAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<TransferDto> Handle(GetTransferQuery request, CancellationToken cancellationToken)
+        {
+            IQueryable<StockTransfer> query;
+            if (request.AsReceiver)
+            {
+                await _access.EnsureAsync(PermissionModules.Receiving, PermissionActions.View);
+                query = await _access.ReceivableAsync();
+            }
+            else
+            {
+                query = await _access.VisibleAsync(request.Type);
+            }
+
+            return await query.AsNoTracking()
+                .Where(t => t.Id == request.Id)
+                .Select(t => new TransferDto
+                {
+                    Id = t.Id,
+                    Type = t.Type,
+                    VoucherNo = t.VoucherNo,
+                    Status = t.Status,
+                    Version = t.Version,
+                    FromStoreId = t.FromStoreId,
+                    FromStoreName = t.FromStore.Name,
+                    ToStoreId = t.ToStoreId,
+                    ToStoreName = t.ToStore != null ? t.ToStore.Name : null,
+                    RecipientUserId = t.RecipientUserId,
+                    RecipientUserName = t.RecipientUser != null ? t.RecipientUser.FullName ?? t.RecipientUser.Username : null,
+                    RecipientDepartmentId = t.RecipientDepartmentId,
+                    RecipientDepartmentName = t.RecipientDepartment != null ? t.RecipientDepartment.Name : null,
+                    LineCount = t.Items.Count,
+                    Remarks = t.Remarks,
+                    CreatedAt = t.CreatedAt,
+                    CreatedByName = _context.Users.Where(u => u.Id == t.CreatedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
+                    DispatchedAt = t.DispatchedAt,
+                    DispatchedByName = _context.Users.Where(u => u.Id == t.DispatchedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
+                    NeedsApproval = t.Items.Any(i => i.Item.Category.RequiresDistributionApproval),
+                    Items = t.Items.OrderBy(i => i.Id).Select(i => new TransferItemDto
+                    {
+                        Id = i.Id,
+                        ItemId = i.ItemId,
+                        Sku = i.Item.Sku,
+                        ItemName = i.Item.Name,
+                        CategoryName = i.Item.Category.Name,
+                        UnitName = i.Item.BaseUnit.Name,
+                        LotId = i.LotId,
+                        LotNo = i.Lot.LotNo,
+                        UnitCost = i.Lot.UnitCost,
+                        Quantity = i.Quantity,
+                        GoodQuantity = i.GoodQuantity,
+                        DamagedQuantity = i.DamagedQuantity,
+                        ShortQuantity = i.ShortQuantity,
+                        InTransit = t.DispatchedAt == null ? 0 : i.Quantity - i.GoodQuantity - i.DamagedQuantity - i.ShortQuantity,
+                        SerialNumbers = i.SerialNumbers
+                    }).ToList(),
+                    ApprovalSteps = _context.DocumentApprovalSteps
+                        .Where(s => s.DocumentType == t.Type && s.DocumentId == t.Id && s.Round == t.Round)
+                        .OrderBy(s => s.StepNumber)
+                        .Select(s => new PurchaseApprovalStepDto { StepNumber = s.StepNumber, RoleName = s.Role.Name, Action = s.Action })
+                        .ToList(),
+                    Receipts = _context.Receipts.Where(r => r.TransferId == t.Id).OrderBy(r => r.Id).Select(r => new ReceiptDto
+                    {
+                        Id = r.Id,
+                        ReceiptNo = r.ReceiptNo,
+                        VoucherNo = t.VoucherNo,
+                        ReceivedAt = r.ReceivedAt,
+                        ReceivedByName = _context.Users.Where(u => u.Id == r.ReceivedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
+                        Remarks = r.Remarks,
+                        Items = r.Items.OrderBy(i => i.Id).Select(i => new ReceiptItemDto
+                        {
+                            Id = i.Id,
+                            TransferItemId = i.TransferItemId,
+                            ItemName = i.TransferItem.Item.Name,
+                            GoodQuantity = i.GoodQuantity,
+                            DamagedQuantity = i.DamagedQuantity,
+                            ShortQuantity = i.ShortQuantity,
+                            GoodSerials = i.GoodSerials,
+                            DamagedSerials = i.DamagedSerials,
+                            ShortSerials = i.ShortSerials,
+                            Remarks = i.Remarks
+                        }).ToList()
+                    }).ToList()
+                })
+                .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException("Voucher", request.Id);
+        }
+    }
+
+    // ============= APPROVAL HISTORY =============
+    public class GetTransferHistoryQuery : IRequest<List<ApprovalHistoryDto>>
+    {
+        public DocumentType Type { get; set; }
+        public long Id { get; set; }
+    }
+
+    public class GetTransferHistoryQueryHandler : IRequestHandler<GetTransferHistoryQuery, List<ApprovalHistoryDto>>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly TransferAccess _access;
+
+        public GetTransferHistoryQueryHandler(IApplicationDbContext context, TransferAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<List<ApprovalHistoryDto>> Handle(GetTransferHistoryQuery request, CancellationToken cancellationToken)
+        {
+            if (!await (await _access.VisibleAsync(request.Type)).AnyAsync(t => t.Id == request.Id, cancellationToken))
+                throw new NotFoundException("Voucher", request.Id);
+            return await _context.ApprovalHistories.AsNoTracking()
+                .Where(h => h.DocumentType == request.Type && h.DocumentId == request.Id)
+                .OrderBy(h => h.ActedAt).ThenBy(h => h.Id)
+                .Select(h => new ApprovalHistoryDto
+                {
+                    Round = h.Round,
+                    StepNumber = h.StepNumber,
+                    RoleName = h.RoleName,
+                    Action = h.Action,
+                    UserName = h.UserName,
+                    Remarks = h.Remarks,
+                    ActedAt = h.ActedAt
+                })
+                .ToListAsync(cancellationToken);
+        }
+    }
+
+    // ============= RECEIVER: PENDING AND COMPLETED =============
+    public class GetIncomingTransfersQuery : PagedQuery, IRequest<PaginatedList<TransferListDto>>
+    {
+        /// <summary>True: still something to receive. False: fully received.</summary>
+        public bool Pending { get; set; } = true;
+    }
+
+    public class GetIncomingTransfersQueryValidator : PagedQueryValidator<GetIncomingTransfersQuery>
+    {
+    }
+
+    public class GetIncomingTransfersQueryHandler : IRequestHandler<GetIncomingTransfersQuery, PaginatedList<TransferListDto>>
+    {
+        private readonly TransferAccess _access;
+
+        public GetIncomingTransfersQueryHandler(TransferAccess access)
+        {
+            _access = access;
+        }
+
+        public async Task<PaginatedList<TransferListDto>> Handle(GetIncomingTransfersQuery request, CancellationToken cancellationToken)
+        {
+            await _access.EnsureAsync(PermissionModules.Receiving, PermissionActions.View);
+            return await (await _access.ReceivableAsync()).AsNoTracking()
+                .Where(t => (t.Status == TransferStatus.Received) != request.Pending)
+                .OrderByDescending(t => t.DispatchedAt).ThenByDescending(t => t.Id)
+                .Select(TransferProjection.ToListDto)
+                .ToPageAsync(request, cancellationToken);
+        }
+    }
+
+    // ============= SHORTAGES =============
+    public class GetShortagesQuery : PagedQuery, IRequest<PaginatedList<ShortageDto>>
+    {
+        public bool OpenOnly { get; set; } = true;
+    }
+
+    public class GetShortagesQueryValidator : PagedQueryValidator<GetShortagesQuery>
+    {
+    }
+
+    public class GetShortagesQueryHandler : IRequestHandler<GetShortagesQuery, PaginatedList<ShortageDto>>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly TransferAccess _access;
+
+        public GetShortagesQueryHandler(IApplicationDbContext context, TransferAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<PaginatedList<ShortageDto>> Handle(GetShortagesQuery request, CancellationToken cancellationToken)
+        {
+            await _access.EnsureAsync(PermissionModules.Shortage, PermissionActions.View);
+            var viewAll = await _access.HasAsync(PermissionModules.SubStore, PermissionActions.ViewAll);
+            var userId = _access.UserId;
+
+            return await _context.ReceiptItems.AsNoTracking()
+                .Where(r => r.ShortQuantity > 0 && (!request.OpenOnly || r.ResolvedShortQuantity < r.ShortQuantity))
+                .Where(r => viewAll || r.Receipt.Transfer.FromStore.Type == StoreType.Main ||
+                    _context.UserStores.Any(u => u.UserId == userId && u.StoreId == r.Receipt.Transfer.FromStoreId))
+                .OrderByDescending(r => r.Id)
+                .Select(r => new ShortageDto
+                {
+                    ReceiptItemId = r.Id,
+                    VoucherNo = r.Receipt.Transfer.VoucherNo,
+                    ReceiptNo = r.Receipt.ReceiptNo,
+                    FromStoreName = r.Receipt.Transfer.FromStore.Name,
+                    ToStoreName = r.Receipt.Transfer.ToStore != null ? r.Receipt.Transfer.ToStore.Name : null,
+                    ItemName = r.TransferItem.Item.Name,
+                    LotNo = r.TransferItem.Lot.LotNo,
+                    DispatchedQuantity = r.TransferItem.Quantity,
+                    ShortQuantity = r.ShortQuantity,
+                    OpenQuantity = r.ShortQuantity - r.ResolvedShortQuantity,
+                    ShortSerials = r.ShortSerials,
+                    Remarks = r.Remarks,
+                    ReportedAt = r.Receipt.ReceivedAt,
+                    ReportedByName = _context.Users.Where(u => u.Id == r.Receipt.ReceivedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
+                    Resolutions = r.Resolutions.OrderBy(x => x.Id).Select(x => new ShortageResolutionDto
+                    {
+                        Action = x.Action,
+                        Quantity = x.Quantity,
+                        SerialNumbers = x.SerialNumbers,
+                        Remarks = x.Remarks,
+                        ResolvedAt = x.ResolvedAt,
+                        ResolvedByName = _context.Users.Where(u => u.Id == x.ResolvedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault()
+                    }).ToList()
+                })
+                .ToPageAsync(request, cancellationToken);
+        }
+    }
+
+    // ============= DAMAGED STOCK =============
+    public class GetDamagedStockQuery : PagedQuery, IRequest<PaginatedList<DamagedStockDto>>
+    {
+        public long? StoreId { get; set; }
+    }
+
+    public class GetDamagedStockQueryValidator : PagedQueryValidator<GetDamagedStockQuery>
+    {
+    }
+
+    public class GetDamagedStockQueryHandler : IRequestHandler<GetDamagedStockQuery, PaginatedList<DamagedStockDto>>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly TransferAccess _access;
+
+        public GetDamagedStockQueryHandler(IApplicationDbContext context, TransferAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<PaginatedList<DamagedStockDto>> Handle(GetDamagedStockQuery request, CancellationToken cancellationToken)
+        {
+            await _access.EnsureAsync(PermissionModules.DamagedStock, PermissionActions.View);
+            var viewAll = await _access.HasAsync(PermissionModules.SubStore, PermissionActions.ViewAll);
+            var userId = _access.UserId;
+
+            return await _context.StockBalances.AsNoTracking()
+                .Where(b => b.Condition == StockCondition.Damaged && b.Quantity > 0)
+                .Where(b => request.StoreId == null || b.StoreId == request.StoreId)
+                .Where(b => viewAll || b.Store.Type == StoreType.Main ||
+                    _context.UserStores.Any(u => u.UserId == userId && u.StoreId == b.StoreId))
+                .OrderBy(b => b.Store.Name).ThenBy(b => b.Lot.Item.Name).ThenBy(b => b.LotId)
+                .Select(b => new DamagedStockDto
+                {
+                    StoreId = b.StoreId,
+                    StoreName = b.Store.Name,
+                    ItemId = b.Lot.ItemId,
+                    Sku = b.Lot.Item.Sku,
+                    ItemName = b.Lot.Item.Name,
+                    UnitName = b.Lot.Item.BaseUnit.Name,
+                    LotId = b.LotId,
+                    LotNo = b.Lot.LotNo,
+                    Quantity = b.Quantity,
+                    Value = b.Quantity * b.Lot.UnitCost,
+                    Serials = _context.ItemSerials
+                        .Where(s => s.LotId == b.LotId && s.StoreId == b.StoreId && s.Condition == StockCondition.Damaged)
+                        .OrderBy(s => s.SerialNo).Select(s => s.SerialNo).ToList()
+                })
+                .ToPageAsync(request, cancellationToken);
+        }
+    }
+
+    internal static class TransferProjection
+    {
+        public static readonly Expression<Func<StockTransfer, TransferListDto>> ToListDto = t => new TransferListDto
+        {
+            Id = t.Id,
+            Type = t.Type,
+            VoucherNo = t.VoucherNo,
+            Status = t.Status,
+            Version = t.Version,
+            FromStoreName = t.FromStore.Name,
+            ToStoreName = t.ToStore != null ? t.ToStore.Name : null,
+            RecipientUserName = t.RecipientUser != null ? t.RecipientUser.FullName ?? t.RecipientUser.Username : null,
+            RecipientDepartmentName = t.RecipientDepartment != null ? t.RecipientDepartment.Name : null,
+            LineCount = t.Items.Count,
+            CreatedAt = t.CreatedAt,
+            DispatchedAt = t.DispatchedAt
+        };
+    }
+}

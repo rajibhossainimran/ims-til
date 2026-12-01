@@ -1,0 +1,27 @@
+export const AUTH_ROUTES = { LOGIN: '/auth/login' } as const
+
+export const APP_ROUTES = {
+  DASHBOARD: '/app/dashboard',
+  APPROVALS: '/app/approvals',
+  PURCHASES: '/app/purchases',
+  SUPPLIERS: '/app/suppliers',
+  MAIN_STORE: '/app/main-store',
+  SUB_STORES: '/app/sub-stores',
+  LEDGER: '/app/ledger',
+  STOCK_ISSUES: '/app/stock-issues',
+  DISTRIBUTIONS: '/app/distributions',
+  RECEIVING: '/app/receiving',
+  SHORTAGES: '/app/shortages',
+  DAMAGED: '/app/damaged-stock',
+  MONTHLY_REPORT: '/app/reports/monthly-stock',
+  ITEMS: '/app/items',
+  CATEGORIES: '/app/categories',
+  UNITS: '/app/units',
+  USERS: '/app/users',
+  ROLES: '/app/roles',
+  DEPARTMENTS: '/app/departments',
+  STORES: '/app/stores',
+  APPROVAL_SETUP: '/app/approval-setup',
+  IMPORT: '/app/import',
+  PROFILE: '/app/profile',
+} as const

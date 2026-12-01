@@ -1,0 +1,87 @@
+using IMS.Domain.Common;
+using IMS.Domain.Entities.Catalog;
+using IMS.Domain.Enums;
+
+namespace IMS.Domain.Entities.Purchasing
+{
+    public class Supplier : CatalogEntity
+    {
+        public string? ContactPerson { get; set; }
+        public string? Phone { get; set; }
+        public string? Email { get; set; }
+        public string? Address { get; set; }
+    }
+
+    public class Purchase : Entity, IAuditableEntity
+    {
+        public string ReferenceNo { get; set; } = string.Empty;
+        public long SupplierId { get; set; }
+        public Supplier Supplier { get; set; } = null!;
+        public string? SupplierInvoiceNo { get; set; }
+        public DateOnly PurchaseDate { get; set; }
+        public string? Remarks { get; set; }
+        public PurchaseStatus Status { get; set; } = PurchaseStatus.Draft;
+
+        /// <summary>Number of times submitted; each submission has its own approval steps.</summary>
+        public int Round { get; set; }
+        public long? SubmittedBy { get; set; }
+        public long? LastEditedBy { get; set; }
+        public DateTime? ApprovedAt { get; set; }
+
+        /// <summary>Concurrency token: raised on every change so parallel edits and decisions cannot both win.</summary>
+        public int Version { get; set; }
+
+        public DateTime CreatedAt { get; set; }
+        public long? CreatedBy { get; set; }
+        public DateTime? UpdatedAt { get; set; }
+        public long? UpdatedBy { get; set; }
+
+        public ICollection<PurchaseItem> Items { get; set; } = new List<PurchaseItem>();
+        public ICollection<PurchaseDocument> Documents { get; set; } = new List<PurchaseDocument>();
+
+        public bool IsEditable => Status is PurchaseStatus.Draft or PurchaseStatus.Returned;
+    }
+
+    public class PurchaseItem : Entity
+    {
+        public long PurchaseId { get; set; }
+        public Purchase Purchase { get; set; } = null!;
+        public long ItemId { get; set; }
+        public Item Item { get; set; } = null!;
+        public long UnitId { get; set; }
+        public Unit Unit { get; set; } = null!;
+
+        public decimal Quantity { get; set; }
+
+        /// <summary>Base units per purchase unit at the time of entry.</summary>
+        public decimal Factor { get; set; }
+        public decimal BaseQuantity { get; set; }
+
+        /// <summary>Price of one purchase unit.</summary>
+        public decimal UnitPrice { get; set; }
+        public decimal LineTotal { get; set; }
+
+        public string? BatchNo { get; set; }
+        public DateOnly? ExpiryDate { get; set; }
+        public List<string> SerialNumbers { get; set; } = new();
+    }
+
+    public class PurchaseDocument : Entity
+    {
+        public long PurchaseId { get; set; }
+        public Purchase Purchase { get; set; } = null!;
+        public string FileName { get; set; } = string.Empty;
+        public string StoredName { get; set; } = string.Empty;
+        public long Size { get; set; }
+        public DateTime UploadedAt { get; set; }
+        public long? UploadedBy { get; set; }
+    }
+
+    /// <summary>Last used number per prefix and year.</summary>
+    public class NumberSequence
+    {
+        public string Prefix { get; set; } = string.Empty;
+        public int Year { get; set; }
+        public long LastValue { get; set; }
+    }
+}

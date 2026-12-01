@@ -1,0 +1,297 @@
+using FluentValidation;
+using IMS.Application.Common.Exceptions;
+using IMS.Application.Common.Interfaces;
+using IMS.Application.Common.Models;
+using IMS.Domain.Entities.Catalog;
+using IMS.Domain.Enums;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace IMS.Application.Features.Inventory
+{
+    // ============= ITEM-WISE STOCK =============
+    public class GetStoreStockQuery : IRequest<PaginatedList<StockItemDto>>
+    {
+        public long StoreId { get; set; }
+        public string? Search { get; set; }
+        public long? CategoryId { get; set; }
+
+        /// <summary>Only items with a quantity; otherwise all active items, including those at zero.</summary>
+        public bool InStockOnly { get; set; }
+        public bool LowOnly { get; set; }
+        public int PageNumber { get; set; } = 1;
+        public int PageSize { get; set; } = 20;
+    }
+
+    public class GetStoreStockQueryValidator : AbstractValidator<GetStoreStockQuery>
+    {
+        public GetStoreStockQueryValidator()
+        {
+            RuleFor(x => x.PageNumber).InclusiveBetween(1, 1_000_000);
+            RuleFor(x => x.PageSize).InclusiveBetween(1, 200);
+        }
+    }
+
+    public class GetStoreStockQueryHandler : IRequestHandler<GetStoreStockQuery, PaginatedList<StockItemDto>>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly IStoreAccess _access;
+
+        public GetStoreStockQueryHandler(IApplicationDbContext context, IStoreAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<PaginatedList<StockItemDto>> Handle(GetStoreStockQuery request, CancellationToken cancellationToken)
+        {
+            await _access.EnsureCanViewAsync(request.StoreId, cancellationToken);
+
+            var items = _context.Items.AsNoTracking();
+            if (request.CategoryId != null)
+                items = items.Where(i => i.CategoryId == request.CategoryId);
+            if (!string.IsNullOrWhiteSpace(request.Search))
+            {
+                var search = request.Search.Trim().ToLower();
+                items = items.Where(i => i.Name.ToLower().Contains(search) || i.Sku.ToLower().Contains(search));
+            }
+
+            var isMain = await _context.Stores.AnyAsync(
+                s => s.Id == request.StoreId && s.Type == StoreType.Main, cancellationToken);
+            var stock = StockProjection.Items(_context, items, request.StoreId, isMain)
+                .Where(x => x.Row.Available > 0 || x.Row.Damaged > 0 || (!request.InStockOnly && x.IsActive));
+            if (request.LowOnly)
+                stock = stock.Where(x => isMain && x.Row.MinimumStock > 0 && x.Row.Available <= x.Row.MinimumStock);
+
+            var total = await stock.CountAsync(cancellationToken);
+            var page = await stock
+                .OrderBy(x => x.Row.ItemName).ThenBy(x => x.Row.ItemId)
+                .Skip((request.PageNumber - 1) * request.PageSize)
+                .Take(request.PageSize)
+                .Select(x => x.Row)
+                .ToListAsync(cancellationToken);
+            return new PaginatedList<StockItemDto>(page, total, request.PageNumber, request.PageSize);
+        }
+    }
+
+    // ============= CATEGORY-WISE STOCK =============
+    public class GetStoreCategoryStockQuery : IRequest<List<StockCategoryDto>>
+    {
+        public long StoreId { get; set; }
+    }
+
+    public class GetStoreCategoryStockQueryHandler : IRequestHandler<GetStoreCategoryStockQuery, List<StockCategoryDto>>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly IStoreAccess _access;
+
+        public GetStoreCategoryStockQueryHandler(IApplicationDbContext context, IStoreAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<List<StockCategoryDto>> Handle(GetStoreCategoryStockQuery request, CancellationToken cancellationToken)
+        {
+            await _access.EnsureCanViewAsync(request.StoreId, cancellationToken);
+            return await _context.Categories.AsNoTracking()
+                .OrderBy(c => c.Name)
+                .Select(c => new StockCategoryDto
+                {
+                    CategoryId = c.Id,
+                    CategoryName = c.Name,
+                    ItemCount = _context.StockBalances
+                        .Where(b => b.StoreId == request.StoreId && b.Lot.Item.CategoryId == c.Id
+                            && b.Condition == StockCondition.Good && b.Quantity > 0)
+                        .Select(b => b.Lot.ItemId).Distinct().Count(),
+                    Value = _context.StockBalances
+                        .Where(b => b.StoreId == request.StoreId && b.Lot.Item.CategoryId == c.Id
+                            && b.Condition == StockCondition.Good)
+                        .Sum(b => b.Quantity * b.Lot.UnitCost)
+                })
+                .ToListAsync(cancellationToken);
+        }
+    }
+
+    // ============= ITEM DETAILS, BATCH BY BATCH =============
+    public class GetStoreItemDetailQuery : IRequest<StockItemDetailDto>
+    {
+        public long StoreId { get; set; }
+        public long ItemId { get; set; }
+
+        /// <summary>Also show lots that have run out in this store.</summary>
+        public bool IncludeEmpty { get; set; }
+    }
+
+    public class GetStoreItemDetailQueryHandler : IRequestHandler<GetStoreItemDetailQuery, StockItemDetailDto>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly IStoreAccess _access;
+
+        public GetStoreItemDetailQueryHandler(IApplicationDbContext context, IStoreAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<StockItemDetailDto> Handle(GetStoreItemDetailQuery request, CancellationToken cancellationToken)
+        {
+            await _access.EnsureCanViewAsync(request.StoreId, cancellationToken);
+
+            var isMain = await _context.Stores.AnyAsync(
+                s => s.Id == request.StoreId && s.Type == StoreType.Main, cancellationToken);
+            var item = await StockProjection.Items(
+                    _context, _context.Items.AsNoTracking().Where(i => i.Id == request.ItemId), request.StoreId, isMain)
+                .Select(x => x.Row)
+                .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException(nameof(Item), request.ItemId);
+
+            // Current = the item's latest purchase anywhere, so every store labels a lot the same way.
+            var current = await _context.StockLots
+                .Where(l => l.ItemId == request.ItemId && l.Source != StockLotSource.OpeningPrevious)
+                .OrderByDescending(l => l.ReceivedDate).ThenByDescending(l => l.Id)
+                .Select(l => new { l.Id, PurchaseId = l.PurchaseItem != null ? l.PurchaseItem.PurchaseId : (long?)null })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var balances = _context.StockBalances.Where(b => b.StoreId == request.StoreId);
+            var lots = await _context.StockLots.AsNoTracking()
+                .Where(l => l.ItemId == request.ItemId && balances.Any(b => b.LotId == l.Id && (request.IncludeEmpty || b.Quantity > 0)))
+                .OrderByDescending(l => l.ReceivedDate).ThenByDescending(l => l.Id)
+                .Select(l => new StockLotDto
+                {
+                    LotId = l.Id,
+                    LotNo = l.LotNo,
+                    Source = l.Source,
+                    PurchaseId = l.PurchaseItem != null ? l.PurchaseItem.PurchaseId : null,
+                    PurchaseReferenceNo = l.PurchaseItem != null ? l.PurchaseItem.Purchase.ReferenceNo : null,
+                    SupplierName = l.PurchaseItem != null ? l.PurchaseItem.Purchase.Supplier.Name : null,
+                    ReceivedDate = l.ReceivedDate,
+                    UnitCost = l.UnitCost,
+                    BatchNo = l.BatchNo,
+                    ExpiryDate = l.ExpiryDate,
+                    Available = balances.Where(b => b.LotId == l.Id && b.Condition == StockCondition.Good).Sum(b => b.Quantity),
+                    Damaged = balances.Where(b => b.LotId == l.Id && b.Condition == StockCondition.Damaged).Sum(b => b.Quantity),
+                    Value = balances.Where(b => b.LotId == l.Id && b.Condition == StockCondition.Good).Sum(b => b.Quantity) * l.UnitCost
+                })
+                .ToListAsync(cancellationToken);
+
+            bool IsCurrent(StockLotDto lot) => current != null &&
+                (lot.LotId == current.Id || (lot.PurchaseId != null && lot.PurchaseId == current.PurchaseId));
+            return new StockItemDetailDto
+            {
+                Item = item,
+                CurrentPurchase = lots.Where(IsCurrent).ToList(),
+                PreviousPurchases = lots.Where(l => !IsCurrent(l)).ToList()
+            };
+        }
+    }
+
+    // ============= LEDGER =============
+    public class GetStockLedgerQuery : IRequest<PaginatedList<StockLedgerDto>>
+    {
+        public long StoreId { get; set; }
+        public long? ItemId { get; set; }
+        public long? LotId { get; set; }
+        public StockMovementType? MovementType { get; set; }
+        public DateTime? From { get; set; }
+        public DateTime? To { get; set; }
+        public int PageNumber { get; set; } = 1;
+        public int PageSize { get; set; } = 50;
+    }
+
+    public class GetStockLedgerQueryValidator : AbstractValidator<GetStockLedgerQuery>
+    {
+        public GetStockLedgerQueryValidator()
+        {
+            RuleFor(x => x.PageNumber).InclusiveBetween(1, 1_000_000);
+            RuleFor(x => x.PageSize).InclusiveBetween(1, 200);
+        }
+    }
+
+    public class GetStockLedgerQueryHandler : IRequestHandler<GetStockLedgerQuery, PaginatedList<StockLedgerDto>>
+    {
+        private readonly IApplicationDbContext _context;
+        private readonly IStoreAccess _access;
+
+        public GetStockLedgerQueryHandler(IApplicationDbContext context, IStoreAccess access)
+        {
+            _context = context;
+            _access = access;
+        }
+
+        public async Task<PaginatedList<StockLedgerDto>> Handle(GetStockLedgerQuery request, CancellationToken cancellationToken)
+        {
+            await _access.EnsureCanViewAsync(request.StoreId, cancellationToken);
+
+            // A time without zone is taken as UTC, which is how the ledger is stored.
+            static DateTime Utc(DateTime value) =>
+                value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
+
+            var query = _context.StockLedger.AsNoTracking().Where(e => e.StoreId == request.StoreId);
+            if (request.ItemId != null) query = query.Where(e => e.Lot.ItemId == request.ItemId);
+            if (request.LotId != null) query = query.Where(e => e.LotId == request.LotId);
+            if (request.MovementType != null) query = query.Where(e => e.MovementType == request.MovementType);
+            if (request.From is { } from) { var utc = Utc(from); query = query.Where(e => e.PostedAt >= utc); }
+            if (request.To is { } to) { var utc = Utc(to); query = query.Where(e => e.PostedAt < utc); }
+
+            var total = await query.CountAsync(cancellationToken);
+            var entries = await query
+                .OrderByDescending(e => e.PostedAt).ThenByDescending(e => e.Id)
+                .Skip((request.PageNumber - 1) * request.PageSize)
+                .Take(request.PageSize)
+                .Select(e => new StockLedgerDto
+                {
+                    Id = e.Id,
+                    PostedAt = e.PostedAt,
+                    ItemId = e.Lot.ItemId,
+                    Sku = e.Lot.Item.Sku,
+                    ItemName = e.Lot.Item.Name,
+                    LotNo = e.Lot.LotNo,
+                    Condition = e.Condition,
+                    MovementType = e.MovementType,
+                    Quantity = e.Quantity,
+                    LotBalanceAfter = e.BalanceAfter,
+                    DocumentNo = e.DocumentNo,
+                    PostedByName = _context.Users.Where(u => u.Id == e.PostedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
+                    Remarks = e.Remarks
+                })
+                .ToListAsync(cancellationToken);
+            return new PaginatedList<StockLedgerDto>(entries, total, request.PageNumber, request.PageSize);
+        }
+    }
+
+    internal static class StockProjection
+    {
+        internal sealed class ItemRow
+        {
+            public bool IsActive { get; set; }
+            public StockItemDto Row { get; set; } = null!;
+        }
+
+        public static IQueryable<ItemRow> Items(IApplicationDbContext context, IQueryable<Item> items, long storeId, bool isMain) =>
+            items.Select(i => new ItemRow
+            {
+                IsActive = i.IsActive,
+                Row = new StockItemDto
+                {
+                    ItemId = i.Id,
+                    Sku = i.Sku,
+                    ItemName = i.Name,
+                    CategoryName = i.Category.Name,
+                    UnitName = i.BaseUnit.Name,
+                    MinimumStock = i.MinimumStock,
+                    Available = context.StockBalances
+                        .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Good)
+                        .Sum(b => b.Quantity),
+                    Damaged = context.StockBalances
+                        .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Damaged)
+                        .Sum(b => b.Quantity),
+                    Value = context.StockBalances
+                        .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Good)
+                        .Sum(b => b.Quantity * b.Lot.UnitCost),
+                    IsLow = isMain && i.MinimumStock > 0 && context.StockBalances
+                        .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Good)
+                        .Sum(b => b.Quantity) <= i.MinimumStock
+                }
+            });
+    }
+}

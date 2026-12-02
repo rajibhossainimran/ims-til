@@ -86,6 +86,16 @@ namespace IMS.Infrastructure.Persistence.Configurations.Purchasing
         }
     }
 
+    public class ApprovalApproverConfiguration : IEntityTypeConfiguration<ApprovalApprover>
+    {
+        public void Configure(EntityTypeBuilder<ApprovalApprover> builder)
+        {
+            builder.ToTable("approval_approvers");
+            builder.HasIndex(x => new { x.DocumentType, x.UserId }).IsUnique();
+            builder.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+
     public class DocumentApprovalStepConfiguration : IEntityTypeConfiguration<DocumentApprovalStep>
     {
         public void Configure(EntityTypeBuilder<DocumentApprovalStep> builder)

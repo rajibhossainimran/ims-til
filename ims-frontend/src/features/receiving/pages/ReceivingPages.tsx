@@ -49,6 +49,7 @@ function ReceiveDetail({ transfer: t }: { transfer: Transfer }) {
   const navigate = useNavigate()
   const open = t.status === 'Dispatched' || t.status === 'PartiallyReceived'
   const pending = t.items.filter((i) => i.inTransit > 0)
+  const waiting = t.items.filter((i) => i.approval === 'Pending')
   const [entries, setEntries] = useState<Record<number, Entry>>({})
   const [remarks, setRemarks] = useState('')
 
@@ -83,7 +84,8 @@ function ReceiveDetail({ transfer: t }: { transfer: Transfer }) {
     <>
       <PageHeader back={R.RECEIVING} title={<span className="flex flex-wrap items-center gap-3">{t.voucherNo}<StatusBadge status={t.status} /></span>} actions={<PrintButton label="Print voucher" />} />
       <div className="space-y-5">
-        {open && can('RECEIVING', 'RECEIVE') && (
+        {waiting.length > 0 && <p className="no-print rounded-lg bg-transit-soft px-4 py-3 font-medium text-transit">{waiting.map((i) => i.itemName).join(', ')}: still waiting for approval, so {waiting.length === 1 ? 'it is' : 'they are'} not on the way yet. You can receive the rest now.</p>}
+        {open && pending.length > 0 && can('RECEIVING', 'RECEIVE') && (
           <Card className="no-print" title="Confirm what arrived" actions={<Button size="sm" variant="outline" icon={<CheckCheck className="size-4" />} onClick={allGood}>Everything arrived good</Button>} flush>
             <div className="divide-y divide-line">
               {pending.map((i) => {

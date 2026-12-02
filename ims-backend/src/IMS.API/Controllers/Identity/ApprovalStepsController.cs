@@ -22,6 +22,20 @@ namespace IMS.API.Controllers.Identity
         public async Task<IActionResult> GetSteps(DocumentType documentType) =>
             Ok(new { success = true, data = await _mediator.Send(new GetApprovalStepsQuery { DocumentType = documentType }) });
 
+        /// <summary>The people who may approve the Active lines of a stock issue.</summary>
+        [HttpGet("/api/approval-approvers/stock-issue")]
+        [RequirePermission(PermissionModules.ApprovalSetup, PermissionActions.View)]
+        public async Task<IActionResult> GetIssueApprovers() =>
+            Ok(new { success = true, data = await _mediator.Send(new IMS.Application.Features.Transfers.Commands.GetIssueApproversQuery()) });
+
+        [HttpPut("/api/approval-approvers/stock-issue")]
+        [RequirePermission(PermissionModules.ApprovalSetup, PermissionActions.Update)]
+        public async Task<IActionResult> SetIssueApprovers([FromBody] IMS.Application.Features.Transfers.Commands.SetIssueApproversCommand command)
+        {
+            await _mediator.Send(command);
+            return Ok(new { success = true, message = "Approvers saved" });
+        }
+
         [HttpPut]
         [RequirePermission(PermissionModules.ApprovalSetup, PermissionActions.Update)]
         public async Task<IActionResult> SetSteps(DocumentType documentType, [FromBody] SetApprovalStepsCommand command)

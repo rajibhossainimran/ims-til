@@ -1,6 +1,6 @@
 import {
   AlertOctagon, ArrowRightLeft, BookOpen, Boxes, Building2, ClipboardCheck, FileBarChart2, FileSpreadsheet, GitBranch, LayoutDashboard,
-  ListTree, Package, PackageCheck, PackageX, Ruler, Send, ShieldCheck, ShoppingCart, Store, Truck, Users, Warehouse, type LucideIcon,
+  ListTree, Package, PackageCheck, PackageX, Ruler, Send, ShieldCheck, ShoppingCart, Store, Truck, Undo2, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 import { APP_ROUTES as R } from '@/app/config/constants'
 
@@ -42,6 +42,7 @@ export const menu: { title: string; items: MenuItem[] }[] = [
     items: [
       { label: 'Stock issue', to: R.STOCK_ISSUES, icon: ArrowRightLeft, any: ['STOCK_ISSUE'] },
       { label: 'Distribution', to: R.DISTRIBUTIONS, icon: Send, any: ['DISTRIBUTION'] },
+      { label: 'Returns', to: R.RETURNS, icon: Undo2, any: ['STOCK_RETURN'] },
       { label: 'Shortages', to: R.SHORTAGES, icon: AlertOctagon, any: ['SHORTAGE'] },
     ],
   },

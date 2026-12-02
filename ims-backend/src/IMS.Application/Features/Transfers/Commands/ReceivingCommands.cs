@@ -126,7 +126,7 @@ namespace IMS.Application.Features.Transfers.Commands
                         StockMovementType.DamagedIn, line.DamagedQuantity, line.Id, receipt.ReceiptNo, line.Remarks));
             }
 
-            transfer.Status = transfer.Items.All(i => i.InTransit == 0) ? TransferStatus.Received : TransferStatus.PartiallyReceived;
+            transfer.RefreshDeliveryStatus();
             transfer.Version++;
             await _context.SaveChangesAsync(cancellationToken);
             await _posting.PostAsync(movements, cancellationToken);

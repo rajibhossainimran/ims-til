@@ -102,8 +102,30 @@ namespace IMS.API.Controllers.Transfers
     [Route("api/stock-issues")]
     public class StockIssuesController : TransferControllerBase
     {
+        private readonly IMediator _mediator;
+
         public StockIssuesController(IMediator mediator) : base(mediator, DocumentType.StockIssue)
         {
+            _mediator = mediator;
+        }
+
+        /// <summary>Who the Active lines can be sent to.</summary>
+        [HttpGet("approvers")]
+        public async Task<IActionResult> GetApprovers() =>
+            Ok(new { success = true, data = await _mediator.Send(new GetIssueApproversQuery()) });
+
+        [HttpPost("{id:long}/lines/approve")]
+        public Task<IActionResult> ApproveLines(long id, [FromBody] DecideIssueLinesCommand command) => DecideLines(id, command, true);
+
+        [HttpPost("{id:long}/lines/reject")]
+        public Task<IActionResult> RejectLines(long id, [FromBody] DecideIssueLinesCommand command) => DecideLines(id, command, false);
+
+        private async Task<IActionResult> DecideLines(long id, DecideIssueLinesCommand command, bool approve)
+        {
+            command.Id = id;
+            command.Approve = approve;
+            return Ok(new { success = true, message = approve ? "Approved; the lines are on their way" : "Rejected; the stock is back in the main store",
+                data = new { status = await _mediator.Send(command) } });
         }
     }
 

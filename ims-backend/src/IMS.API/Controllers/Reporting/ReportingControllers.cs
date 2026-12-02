@@ -15,6 +15,11 @@ namespace IMS.API.Controllers.Reporting
         private readonly IMediator _mediator;
         public ReportingController(IMediator mediator) => _mediator = mediator;
 
+        /// <summary>What waits for the signed-in user. Every user may ask.</summary>
+        [HttpGet("notifications")]
+        public async Task<IActionResult> GetNotifications() =>
+            Ok(new { success = true, data = await _mediator.Send(new GetNotificationsQuery()) });
+
         [HttpGet("dashboard")]
         public async Task<IActionResult> GetDashboard() =>
             Ok(new { success = true, data = await _mediator.Send(new GetDashboardQuery()) });

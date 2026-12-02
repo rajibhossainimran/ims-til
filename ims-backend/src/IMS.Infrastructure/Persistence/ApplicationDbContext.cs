@@ -45,6 +45,7 @@ namespace IMS.Infrastructure.Persistence
 
         // Approvals
         public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
+        public DbSet<ApprovalApprover> ApprovalApprovers => Set<ApprovalApprover>();
         public DbSet<DocumentApprovalStep> DocumentApprovalSteps => Set<DocumentApprovalStep>();
         public DbSet<ApprovalHistory> ApprovalHistories => Set<ApprovalHistory>();
 
@@ -61,6 +62,8 @@ namespace IMS.Infrastructure.Persistence
         public DbSet<ReceiptItem> ReceiptItems => Set<ReceiptItem>();
         public DbSet<ShortageResolution> ShortageResolutions => Set<ShortageResolution>();
         public DbSet<DamageResolution> DamageResolutions => Set<DamageResolution>();
+        public DbSet<StockReturn> StockReturns => Set<StockReturn>();
+        public DbSet<StockReturnItem> StockReturnItems => Set<StockReturnItem>();
 
         public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 

@@ -5,13 +5,12 @@ import logo from '@/assets/logos/til-logo.png'
 import { APP_ROUTES } from '@/app/config/constants'
 import { env } from '@/app/config/env'
 import { IconButton } from '@/components/ui/button'
-import type { Dashboard } from '@/features/dashboard/types'
-import { useGet } from '@/hooks/useApi'
 import { useHeartbeat } from '@/hooks/useHeartbeat'
 import { onUserChange } from '@/shared/api/client'
 import { usePermissions } from '@/hooks/usePermissions'
 import { cn } from '@/shared/lib/utils'
 import { menu } from './menuConfig'
+import { NotificationBell, useNotifications } from './Notifications'
 import { UserMenu } from './UserMenu'
 
 export function Brand() {
@@ -44,9 +43,10 @@ export function AppShell() {
     return () => { document.body.style.overflow = ''; wide.removeEventListener('change', close) }
   }, [open])
 
-  const pending = useGet<Dashboard>(can('DASHBOARD') ? '/dashboard' : null).data?.pending
-  const counts: Record<string, number> = pending
-    ? { [APP_ROUTES.APPROVALS]: pending.purchases + pending.stockIssues + pending.distributions, [APP_ROUTES.RECEIVING]: pending.receipts }
+  // Everyone gets the counts, whatever their role; the dashboard is not needed for them.
+  const waiting = useNotifications()
+  const counts: Record<string, number> = waiting
+    ? { [APP_ROUTES.APPROVALS]: waiting.approvals, [APP_ROUTES.RECEIVING]: waiting.receipts }
     : {}
 
   return (
@@ -80,7 +80,7 @@ export function AppShell() {
       <header className="no-print sticky top-0 z-10 flex h-16 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur lg:px-8">
         <IconButton label="Open menu" className="lg:hidden" onClick={() => setOpen(true)}><Menu className="size-5" /></IconButton>
         <span className="hidden font-semibold text-muted sm:block">{env.APP_FULL_NAME}</span>
-        <div className="ml-auto"><UserMenu /></div>
+        <div className="ml-auto flex items-center gap-2"><NotificationBell /><UserMenu /></div>
       </header>
 
       <main className="mx-auto max-w-[1400px] px-[max(16px,env(safe-area-inset-left))] py-5 max-sm:pb-28 sm:py-6 lg:px-8 print:max-w-none print:p-0"><Outlet /></main>

@@ -77,7 +77,7 @@ namespace IMS.API.Controllers.Purchasing
                 FileName = file.FileName,
                 Content = stream.ToArray()
             });
-            return StatusCode(201, new { success = true, message = "Invoice uploaded", data = documentId });
+            return StatusCode(201, new { success = true, message = "File attached", data = documentId });
         }
 
         [HttpGet("{id:long}/invoices/{documentId:long}")]
@@ -86,7 +86,7 @@ namespace IMS.API.Controllers.Purchasing
         {
             var file = await _mediator.Send(new GetPurchaseInvoiceQuery { PurchaseId = id, DocumentId = documentId });
             Response.Headers.XContentTypeOptions = "nosniff";
-            return File(file.Content, "application/pdf", file.FileName);
+            return File(file.Content, file.ContentType, file.FileName);
         }
 
         [HttpDelete("{id:long}/invoices/{documentId:long}")]

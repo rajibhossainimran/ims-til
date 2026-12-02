@@ -83,7 +83,7 @@ namespace IMS.Application.Features.Reports.Queries
             var start = LocalTime.StartOfDayUtc(first);
             var end = LocalTime.StartOfDayUtc(first.AddMonths(1));
             var ledger = _context.StockLedger.AsNoTracking()
-                .Where(e => e.Store.Type == StoreType.Main && e.Condition == StockCondition.Good && e.PostedAt < end);
+                .Where(e => e.Store.Type == StoreType.Main && e.Condition != StockCondition.Damaged && e.PostedAt < end); // reserved stock is still here
 
             var previous = await ledger.Where(e => e.PostedAt < start)
                 .GroupBy(e => e.Lot.ItemId)

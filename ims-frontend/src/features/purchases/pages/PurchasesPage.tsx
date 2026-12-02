@@ -11,6 +11,9 @@ import { api } from '@/shared/api/client'
 import { exportExcel } from '@/shared/lib/export'
 import { clean, fmtDate, fmtMoney, humanize } from '@/shared/lib/utils'
 import type { Paged } from '@/shared/types'
+import { viewColumn } from '@/components/common/ViewColumn'
+import { PurchasePanel } from '@/features/approvals/components/PurchasePanel'
+import { usePageSize } from '@/hooks/usePageSize'
 import { purchaseStatuses, type PurchaseRow } from '../types'
 
 export const purchaseColumns: Column<PurchaseRow>[] = [
@@ -29,8 +32,10 @@ export function PurchasesPage() {
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState({ status: params.get('status') ?? '', supplierId: '', from: '', to: '' })
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize('purchases')
+  const [viewing, setViewing] = useState<number | null>(null)
   const all = { ...filters, search: useDebounced(search) }
-  const query = useGet<Paged<PurchaseRow>>('/purchases', { ...all, pageNumber: page })
+  const query = useGet<Paged<PurchaseRow>>('/purchases', { ...all, pageNumber: page, pageSize })
   const set = (patch: Partial<typeof filters>) => { setFilters({ ...filters, ...patch }); setPage(1) }
   const exportAll = useAction(async () => {
     const rows: PurchaseRow[] = []
@@ -66,10 +71,12 @@ export function PurchasesPage() {
           <Input aria-label="To date" type="date" className="w-40" value={filters.to} onChange={(e) => set({ to: e.target.value })} />
         </div>}>
         <Loaded query={query}>{(data) => <>
-          <Table rows={data.items} rowKey={(r) => r.id} empty={<Empty title="No purchases found" />} columns={purchaseColumns} />
-          <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage} />
+          <Table rows={data.items} rowKey={(r) => r.id} empty={<Empty title="No purchases found" />} columns={[...purchaseColumns, viewColumn<PurchaseRow>((r) => setViewing(r.id))]} />
+          <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage}
+            pageSize={pageSize} onPageSize={(n) => { setPageSize(n); setPage(1) }} />
         </>}</Loaded>
       </Card>
+      {viewing !== null && <PurchasePanel key={viewing} id={viewing} onClose={() => setViewing(null)} />}
     </>
   )
 }

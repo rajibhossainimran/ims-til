@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Download, FileText, Pencil, Send, Trash2, Upload } from 'lucide-react'
+import { Download, Eye, Pencil, Send, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { APP_ROUTES as R } from '@/app/config/constants'
 import { ApprovalSteps, DecisionBar, HistoryCard } from '@/components/common/Approval'
@@ -8,6 +8,8 @@ import { PrintButton, PrintHeader, Signatures } from '@/components/common/Print'
 import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { Card, Facts, Loaded, PageHeader, StatusBadge, Table } from '@/components/ui/display'
+import { useFilePreview } from '../components/FilePreview'
+import { ACCEPT, FileIcon, MAX_FILES, acceptFiles, fileSize } from '../components/Attachments'
 import { useAction, useGet } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api, type ApiError } from '@/shared/api/client'
@@ -15,7 +17,6 @@ import { downloadFile } from '@/shared/lib/export'
 import { fmtDate, fmtDateTime, fmtMoney, fmtPrice, fmtQty } from '@/shared/lib/utils'
 import type { Purchase } from '../types'
 
-const MAX_BYTES = 10 * 1024 * 1024
 
 export function PurchaseDetailPage() {
   const { id } = useParams()
@@ -29,21 +30,24 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
   const file = useRef<HTMLInputElement>(null)
   const [asking, setAsking] = useState<'submit' | 'delete' | null>(null)
   const url = `/purchases/${p.id}`
+  const { open, preview } = useFilePreview()
+  const view = (d: { id: number; fileName: string }) => open({ name: d.fileName, url: `${url}/invoices/${d.id}` })
   const editable = p.status === 'Draft' || p.status === 'Returned'
   const submit = useAction((remarks: string) => api.post(`${url}/submit`, { remarks }), { success: 'Submitted for approval', onDone: () => setAsking(null) })
   const remove = useAction(() => api.delete(url), { success: 'Purchase deleted', onDone: () => navigate(R.PURCHASES, { replace: true }) })
   const removeFile = useAction((docId: number) => api.delete(`${url}/invoices/${docId}`), { success: 'File removed' })
-  const upload = useAction((f: File) => {
-    const form = new FormData()
-    form.append('file', f)
-    return api.post(`${url}/invoices`, form, { timeout: 120000 })
-  }, { success: 'Invoice uploaded' })
+  const upload = useAction(async (chosen: File[]) => {
+    for (const f of chosen) {
+      const form = new FormData()
+      form.append('file', f)
+      await api.post(`${url}/invoices`, form, { timeout: 120000 })
+    }
+  }, { success: 'Attached' })
 
-  const choose = (f?: File) => {
+  const choose = (chosen: File[]) => {
     if (file.current) file.current.value = ''
-    if (!f) return
-    if (f.size > MAX_BYTES) toast.error('The file is larger than 10 MB.')
-    else upload.mutate(f)
+    const ok = acceptFiles(chosen, MAX_FILES - p.documents.length)
+    if (ok.length) upload.mutate(ok)
   }
   const canUpload = editable && can('PURCHASE', 'UPDATE')
 
@@ -78,16 +82,17 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
         </Card>
         <Signatures labels={['Prepared by', 'Checked by', 'Approved by']} />
         <div className="no-print grid items-start gap-5 lg:grid-cols-2">
-          <Card title="Invoice PDF" actions={canUpload && <>
-            <input ref={file} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="Invoice PDF" onChange={(e) => choose(e.target.files?.[0])} />
-            <Button size="sm" variant="outline" icon={<Upload className="size-3.5" />} loading={upload.isPending} onClick={() => file.current?.click()}>Upload PDF</Button>
+          <Card title={`Attachments (${p.documents.length})`} actions={canUpload && p.documents.length < MAX_FILES && <>
+            <input ref={file} type="file" multiple accept={ACCEPT} className="hidden" aria-label="Attach files" onChange={(e) => choose([...(e.target.files ?? [])])} />
+            <Button size="sm" variant="outline" icon={<Upload className="size-3.5" />} loading={upload.isPending} onClick={() => file.current?.click()}>Add files</Button>
           </>}>
-            {p.documents.length === 0 ? <p className="text-muted">No invoice uploaded.</p> : (
+            {p.documents.length === 0 ? <p className="text-muted">No file attached.</p> : (
               <ul className="space-y-2">
                 {p.documents.map((d) => (
                   <li key={d.id} className="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
-                    <FileText className="size-5 shrink-0 text-damaged" />
-                    <span className="min-w-0 flex-1"><span className="block truncate font-medium text-ink">{d.fileName}</span><span className="text-xs text-muted">{Math.ceil(d.size / 1024)} KB, {fmtDate(d.uploadedAt)}</span></span>
+                    <FileIcon name={d.fileName} />
+                    <span className="min-w-0 flex-1"><button type="button" className="block max-w-full truncate text-left font-medium text-ink hover:text-brand hover:underline" onClick={() => view(d)}>{d.fileName}</button><span className="text-xs text-muted">{fileSize(d.size)}, {fmtDate(d.uploadedAt)}</span></span>
+                    <IconButton label={`View ${d.fileName}`} onClick={() => view(d)}><Eye className="size-4" /></IconButton>
                     <IconButton label={`Download ${d.fileName}`} onClick={() => downloadFile(`${url}/invoices/${d.id}`, d.fileName).catch((e: ApiError) => toast.error(e.message))}><Download className="size-4" /></IconButton>
                     {canUpload && <IconButton label={`Remove ${d.fileName}`} onClick={() => removeFile.mutate(d.id)}><Trash2 className="size-4" /></IconButton>}
                   </li>
@@ -98,8 +103,9 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
           <HistoryCard url={`${url}/history`} />
         </div>
       </div>
+      {preview}
       <ConfirmDialog open={asking === 'submit'} onClose={() => setAsking(null)} title="Submit for approval" confirmLabel="Submit" remarks="optional" loading={submit.isPending}
-        message={<>It cannot be edited while it is with the approvers.{p.documents.length === 0 && <b className="mt-2 block text-transit">No invoice PDF is attached.</b>}</>} onConfirm={submit.mutate} />
+        message={<>It cannot be edited while it is with the approvers.{p.documents.length === 0 && <b className="mt-2 block text-transit">No invoice is attached.</b>}</>} onConfirm={submit.mutate} />
       <ConfirmDialog open={asking === 'delete'} onClose={() => setAsking(null)} danger title="Delete draft" confirmLabel="Delete" loading={remove.isPending}
         message={<>Delete <b>{p.referenceNo}</b> and its files?</>} onConfirm={() => remove.mutate(undefined)} />
     </>

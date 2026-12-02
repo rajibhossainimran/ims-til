@@ -2,6 +2,7 @@ import { Card, Facts, FlowBar, Table, type Column } from '@/components/ui/displa
 import { PrintHeader, Signatures } from '@/components/common/Print'
 import { fmtDateTime, fmtMoney, fmtPrice, fmtQty } from '@/shared/lib/utils'
 import { receiverOf, type Transfer, type TransferItem } from '../types'
+import { LineApprovalBadge } from './LineDecision'
 
 /** The voucher itself: printed as is, and shown to sender and receiver. */
 export function TransferView({ transfer: t, showPrices }: { transfer: Transfer; showPrices?: boolean }) {
@@ -9,6 +10,7 @@ export function TransferView({ transfer: t, showPrices }: { transfer: Transfer; 
   const columns: Column<TransferItem>[] = [
     { header: 'Item', cell: (r) => <>
       <span className="font-semibold text-ink">{r.itemName}</span><span className="block text-xs text-muted">{r.sku}, {r.categoryName}</span>
+      {r.approval !== 'NotRequired' && <span className="no-print mt-1 block"><LineApprovalBadge approval={r.approval} /></span>}
       {r.serialNumbers.length > 0 && <span className="block max-w-md text-xs break-words">Serials: {r.serialNumbers.join(', ')}</span>}
     </> },
     { header: 'Batch', cell: (r) => r.lotNo },
@@ -17,7 +19,7 @@ export function TransferView({ transfer: t, showPrices }: { transfer: Transfer; 
       { header: 'Price', num: true, cell: (r) => fmtPrice(r.unitCost) } as Column<TransferItem>,
       { header: 'Value (৳)', num: true, cell: (r) => fmtMoney(r.quantity * r.unitCost) } as Column<TransferItem>,
     ] : []),
-    ...(dispatched ? [{ header: 'Delivery', cell: (r) => <FlowBar good={r.goodQuantity} damaged={r.damagedQuantity} short={r.shortQuantity} transit={r.inTransit} /> } as Column<TransferItem>] : []),
+    ...(dispatched ? [{ header: 'Delivery', cell: (r) => r.approval === 'Pending' ? <span className="text-xs font-semibold text-transit">Reserved, waiting for approval</span> : r.approval === 'Rejected' ? <span className="text-xs font-semibold text-damaged">Not sent</span> : <FlowBar good={r.goodQuantity} damaged={r.damagedQuantity} short={r.shortQuantity} transit={r.inTransit} /> } as Column<TransferItem>] : []),
   ]
   const total = t.items.reduce((sum, i) => sum + i.quantity * i.unitCost, 0)
   return (
@@ -26,6 +28,7 @@ export function TransferView({ transfer: t, showPrices }: { transfer: Transfer; 
       <Card>
         <Facts items={[
           ['From', t.fromStoreName], ['To', receiverOf(t)], ['Prepared by', t.createdByName], ['Prepared on', fmtDateTime(t.createdAt)],
+          ...(t.approverName ? [['Approver', t.approverName] as [string, string]] : []),
           ...(dispatched ? [['Dispatched by', t.dispatchedByName] as [string, string | null], ['Dispatched on', fmtDateTime(t.dispatchedAt)] as [string, string]] : []),
           ...(t.remarks ? [['Remarks', t.remarks] as [string, string]] : []),
         ]} />

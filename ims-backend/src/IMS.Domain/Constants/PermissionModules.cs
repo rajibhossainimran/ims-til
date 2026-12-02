@@ -19,6 +19,7 @@ namespace IMS.Domain.Constants
         public const string SubStore = "SUB_STORE";
         public const string Distribution = "DISTRIBUTION";
         public const string Receiving = "RECEIVING";
+        public const string StockReturn = "STOCK_RETURN";
         public const string Shortage = "SHORTAGE";
         public const string DamagedStock = "DAMAGED_STOCK";
         public const string Dashboard = "DASHBOARD";
@@ -69,6 +70,7 @@ namespace IMS.Domain.Constants
             [PermissionModules.SubStore] = [PermissionActions.View, PermissionActions.ViewAll],
             [PermissionModules.Distribution] = Voucher,
             [PermissionModules.Receiving] = [PermissionActions.View, PermissionActions.Receive],
+            [PermissionModules.StockReturn] = [PermissionActions.View, PermissionActions.Create],
             [PermissionModules.Shortage] = [PermissionActions.View, PermissionActions.Resolve],
             [PermissionModules.DamagedStock] = [PermissionActions.View, PermissionActions.Resolve],
             [PermissionModules.Dashboard] = [PermissionActions.View],

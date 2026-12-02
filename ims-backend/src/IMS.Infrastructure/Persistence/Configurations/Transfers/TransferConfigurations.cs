@@ -19,6 +19,7 @@ namespace IMS.Infrastructure.Persistence.Configurations.Transfers
             builder.HasIndex(x => new { x.Type, x.Status });
             builder.HasOne(x => x.FromStore).WithMany().HasForeignKey(x => x.FromStoreId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.ToStore).WithMany().HasForeignKey(x => x.ToStoreId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.Approver).WithMany().HasForeignKey(x => x.ApproverId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.RecipientUser).WithMany().HasForeignKey(x => x.RecipientUserId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.RecipientDepartment).WithMany().HasForeignKey(x => x.RecipientDepartmentId).OnDelete(DeleteBehavior.Restrict);
         }
@@ -32,6 +33,7 @@ namespace IMS.Infrastructure.Persistence.Configurations.Transfers
                 "\"Quantity\" > 0 AND \"GoodQuantity\" >= 0 AND \"DamagedQuantity\" >= 0 AND \"ShortQuantity\" >= 0" +
                 " AND \"GoodQuantity\" + \"DamagedQuantity\" + \"ShortQuantity\" <= \"Quantity\""));
             builder.Ignore(x => x.InTransit);
+            builder.Ignore(x => x.IsReleased);
             builder.Property(x => x.Quantity).HasPrecision(18, 3);
             builder.Property(x => x.GoodQuantity).HasPrecision(18, 3);
             builder.Property(x => x.DamagedQuantity).HasPrecision(18, 3);
@@ -91,6 +93,41 @@ namespace IMS.Infrastructure.Persistence.Configurations.Transfers
             builder.Property(x => x.Quantity).HasPrecision(18, 3);
             builder.Property(x => x.Remarks).HasMaxLength(1000);
             builder.HasOne(x => x.Store).WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.Lot).WithMany().HasForeignKey(x => x.LotId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+
+    public class StockReturnConfiguration : IEntityTypeConfiguration<StockReturn>
+    {
+        public void Configure(EntityTypeBuilder<StockReturn> builder)
+        {
+            builder.ToTable("stock_returns", t => t.HasCheckConstraint("CK_stock_returns_Source",
+                $"(\"Source\" = {(int)ReturnSource.SubStore} AND num_nonnulls(\"SourceStoreId\") = 1 AND num_nonnulls(\"SourceUserId\", \"SourceDepartmentId\", \"SourceName\") = 0)" +
+                $" OR (\"Source\" = {(int)ReturnSource.User} AND num_nonnulls(\"SourceUserId\") = 1 AND num_nonnulls(\"SourceStoreId\", \"SourceDepartmentId\", \"SourceName\") = 0)" +
+                $" OR (\"Source\" = {(int)ReturnSource.Department} AND num_nonnulls(\"SourceDepartmentId\") = 1 AND num_nonnulls(\"SourceStoreId\", \"SourceUserId\", \"SourceName\") = 0)" +
+                $" OR (\"Source\" = {(int)ReturnSource.External} AND num_nonnulls(\"SourceName\") = 1 AND num_nonnulls(\"SourceStoreId\", \"SourceUserId\", \"SourceDepartmentId\") = 0)"));
+            builder.Property(x => x.ReturnNo).HasMaxLength(50);
+            builder.Property(x => x.SourceName).HasMaxLength(200);
+            builder.Property(x => x.Remarks).HasMaxLength(1000);
+            builder.HasIndex(x => x.ReturnNo).IsUnique();
+            builder.HasIndex(x => new { x.StoreId, x.CreatedAt });
+            builder.HasOne(x => x.Store).WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.SourceStore).WithMany().HasForeignKey(x => x.SourceStoreId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.SourceUser).WithMany().HasForeignKey(x => x.SourceUserId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.SourceDepartment).WithMany().HasForeignKey(x => x.SourceDepartmentId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+
+    public class StockReturnItemConfiguration : IEntityTypeConfiguration<StockReturnItem>
+    {
+        public void Configure(EntityTypeBuilder<StockReturnItem> builder)
+        {
+            builder.ToTable("stock_return_items", t => t.HasCheckConstraint("CK_stock_return_items_Quantity", "\"Quantity\" > 0"));
+            builder.Property(x => x.Quantity).HasPrecision(18, 3);
+            builder.Property(x => x.Remarks).HasMaxLength(1000);
+            builder.HasIndex(x => new { x.ReturnId, x.LotId, x.Condition }).IsUnique();
+            builder.HasOne(x => x.Return).WithMany(x => x.Items).HasForeignKey(x => x.ReturnId).OnDelete(DeleteBehavior.Cascade);
+            builder.HasOne(x => x.Item).WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.Lot).WithMany().HasForeignKey(x => x.LotId).OnDelete(DeleteBehavior.Restrict);
         }
     }

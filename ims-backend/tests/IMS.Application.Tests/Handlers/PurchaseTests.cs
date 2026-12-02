@@ -300,11 +300,14 @@ namespace IMS.Application.Tests.Handlers
         }
 
         [Fact]
-        public void Invoice_MustBePdf()
+        public void Attachment_MustBePdfOrImage()
         {
             var validator = new UploadPurchaseInvoiceCommandValidator();
             bool Valid(byte[] content) => validator.Validate(new UploadPurchaseInvoiceCommand { FileName = "a.pdf", Content = content }).IsValid;
             Assert.True(Valid("%PDF-1.7"u8.ToArray()));
+            Assert.True(Valid([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0]));
+            Assert.True(Valid([0xFF, 0xD8, 0xFF, 0xE0]));
+            Assert.False(Valid("PK\u0003\u0004 word"u8.ToArray()));
             Assert.False(Valid("<html>"u8.ToArray()));
             Assert.False(Valid([]));
         }

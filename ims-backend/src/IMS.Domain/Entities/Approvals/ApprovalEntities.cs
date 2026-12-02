@@ -42,4 +42,12 @@ namespace IMS.Domain.Entities.Approvals
         public string? Remarks { get; set; }
         public DateTime ActedAt { get; set; }
     }
+
+    /// <summary>A person the issuer of a stock issue may choose to approve its Active lines.</summary>
+    public class ApprovalApprover : Entity
+    {
+        public DocumentType DocumentType { get; set; }
+        public long UserId { get; set; }
+        public User User { get; set; } = null!;
+    }
 }

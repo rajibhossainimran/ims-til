@@ -16,6 +16,7 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType<any>
 const masters = () => import('@/features/masters/pages/MasterPages')
 const stock = () => import('@/features/stock/pages/StockPages')
 const receiving = () => import('@/features/receiving/pages/ReceivingPages')
+const returns = () => import('@/features/returns/pages/ReturnPages')
 const exceptions = () => import('@/features/exceptions/pages/ExceptionPages')
 
 const DashboardPage = page(() => import('@/features/dashboard/pages/DashboardPage'), 'DashboardPage')
@@ -38,6 +39,9 @@ const TransferFormPage = page(() => import('@/features/transfers/pages/TransferF
 const TransferDetailPage = page(() => import('@/features/transfers/pages/TransferDetailPage'), 'TransferDetailPage')
 const ReceivingPage = page(receiving, 'ReceivingPage')
 const ReceiveDetailPage = page(receiving, 'ReceiveDetailPage')
+const ReturnsPage = page(returns, 'ReturnsPage')
+const ReturnFormPage = page(returns, 'ReturnFormPage')
+const ReturnDetailPage = page(returns, 'ReturnDetailPage')
 const ShortagesPage = page(exceptions, 'ShortagesPage')
 const DamagedStockPage = page(exceptions, 'DamagedStockPage')
 const MonthlyStockPage = page(() => import('@/features/reports/pages/MonthlyStockPage'), 'MonthlyStockPage')
@@ -77,6 +81,9 @@ export function AppRoutes() {
         ])}
         {route(R.RECEIVING, <ReceivingPage />)}
         {route(`${R.RECEIVING}/:id`, <ReceiveDetailPage />, R.RECEIVING)}
+        {route(R.RETURNS, <ReturnsPage />)}
+        {route(`${R.RETURNS}/new`, <ReturnFormPage />, R.RETURNS, ['STOCK_RETURN.CREATE'])}
+        {route(`${R.RETURNS}/:id`, <ReturnDetailPage />, R.RETURNS)}
         {route(R.SHORTAGES, <ShortagesPage />)}
         {route(R.MONTHLY_REPORT, <MonthlyStockPage />)}
         {route(R.ITEMS, <ItemsPage />)}

@@ -233,7 +233,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                 ?? throw new NotFoundException(nameof(PurchaseDocument), request.DocumentId);
             var content = await _storage.ReadAsync(document.StoredName, cancellationToken)
                 ?? throw new NotFoundException("The file is missing from storage.");
-            return new FileDto { FileName = document.FileName, Content = content };
+            return new FileDto { FileName = document.FileName, Content = content, ContentType = Commands.AttachmentFormat.ContentTypeOf(document.StoredName) };
         }
     }
 

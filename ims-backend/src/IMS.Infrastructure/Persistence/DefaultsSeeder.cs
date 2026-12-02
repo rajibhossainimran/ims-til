@@ -29,14 +29,14 @@ namespace IMS.Infrastructure.Persistence
             ]),
             new("Store Manager", "Runs the Main Store and issues to sub-stores",
             [
-                Of(PermissionModules.MainStore, "VIEW"), Of(PermissionModules.StockIssue, Voucher), Of(PermissionModules.Item, "VIEW", "CREATE", "UPDATE"),
+                Of(PermissionModules.MainStore, "VIEW"), Of(PermissionModules.StockIssue, Voucher), Of(PermissionModules.StockReturn, "VIEW", "CREATE"), Of(PermissionModules.Item, "VIEW", "CREATE", "UPDATE"),
                 Of(PermissionModules.Shortage, "VIEW"), Of(PermissionModules.DamagedStock, "VIEW"), Of(PermissionModules.Reports, "VIEW", "EXPORT"),
                 Of(PermissionModules.Dashboard, "VIEW")
             ]),
             new("Sub-Store In-charge", "Receives and distributes for the assigned sub-stores",
             [
                 Of(PermissionModules.SubStore, "VIEW"), Of(PermissionModules.Receiving, "VIEW", "RECEIVE"), Of(PermissionModules.Distribution, Voucher),
-                Of(PermissionModules.DamagedStock, "VIEW"), Of(PermissionModules.Dashboard, "VIEW")
+                Of(PermissionModules.StockReturn, "VIEW", "CREATE"), Of(PermissionModules.DamagedStock, "VIEW"), Of(PermissionModules.Dashboard, "VIEW")
             ]),
             new("Receiver", "Confirms own deliveries", [Of(PermissionModules.Receiving, "VIEW", "RECEIVE")]),
             new("Operations Head", "Approves, and settles shortages and damage",
@@ -72,9 +72,7 @@ namespace IMS.Infrastructure.Persistence
 
         private static readonly (DocumentType Type, string[] Roles)[] Approvals =
         [
-            (DocumentType.Purchase, ["Operations Head", "Accounts", "Management"]),
-            (DocumentType.StockIssue, ["Operations Head", "Management"]),
-            (DocumentType.Distribution, ["Operations Head"])
+            (DocumentType.Purchase, ["Operations Head", "Accounts", "Management"])
         ];
 
         public sealed class Result
@@ -154,6 +152,16 @@ namespace IMS.Infrastructure.Persistence
             {
                 _context.ApprovalSteps.AddRange(names.Select((name, i) => new ApprovalStep { DocumentType = type, StepNumber = i + 1, Role = roles[name] }));
                 result.Approvals.Add(type);
+            }
+
+            // A stock issue's Active lines go to one of these, chosen by the issuer. A distribution needs no approval.
+            if (!await _context.ApprovalApprovers.AnyAsync(a => a.DocumentType == DocumentType.StockIssue))
+            {
+                var approvers = _context.Users.Local.Where(u => u.Username is "operations" or "management").ToList();
+                approvers.AddRange(await _context.Users.Where(u => u.Username == "operations" || u.Username == "management").ToListAsync());
+                foreach (var user in approvers.DistinctBy(u => u.Username))
+                    _context.ApprovalApprovers.Add(new ApprovalApprover { DocumentType = DocumentType.StockIssue, User = user });
+                if (approvers.Count > 0) result.Approvals.Add(DocumentType.StockIssue);
             }
 
             await _context.SaveChangesAsync();

@@ -13,11 +13,11 @@ const nameField = { name: 'name', label: 'Name', required: true }
 
 export const CategoriesPage = () => (
   <MasterPage<Base & { requiresDistributionApproval: boolean; itemCount: number }> title="Categories" singular="Category" url="/categories" module="CATEGORY" deletable
-    description="The category decides whether an item needs approval before it is issued or distributed."
+    description="The category decides whether an item needs approval before it is issued from the main store to a sub-store."
     columns={[code, name,
-      { header: 'Issue and distribution', cell: (r) => r.requiresDistributionApproval ? <Badge tone="transit">Approval needed</Badge> : <Badge tone="good">No approval</Badge> },
+      { header: 'Stock issue', cell: (r) => r.requiresDistributionApproval ? <Badge tone="transit">Approval needed</Badge> : <Badge tone="good">No approval</Badge> },
       { header: 'Items', num: true, cell: (r) => r.itemCount }, active]}
-    fields={[codeField, nameField, { name: 'requiresDistributionApproval', label: 'Needs approval before issue or distribution', type: 'checkbox' }]} />
+    fields={[codeField, nameField, { name: 'requiresDistributionApproval', label: 'Needs approval before stock issue', type: 'checkbox' }]} />
 )
 
 export const UnitsPage = () => (

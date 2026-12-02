@@ -33,6 +33,8 @@ function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
   const [recipientType, setRecipientType] = useState<'user' | 'department'>(transfer?.recipientDepartmentId ? 'department' : 'user')
   const [recipientId, setRecipientId] = useState<number | null>(transfer?.recipientUserId ?? transfer?.recipientDepartmentId ?? null)
   const [remarks, setRemarks] = useState(transfer?.remarks ?? '')
+  const [approverId, setApproverId] = useState<number | null>(transfer?.approverId ?? null)
+  const approvers = useGet<{ userId: number; name: string; roles: string | null }[]>(kind === 'issue' ? '/stock-issues/approvers' : null).data ?? []
   const [lines, setLines] = useState<Line[]>(transfer?.items.map((i) => ({ lotId: i.lotId, quantity: String(i.quantity), serials: i.serialNumbers })) ?? [])
   const [itemId, setItemId] = useState<number | null>(null)
 
@@ -54,14 +56,15 @@ function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
     if (!lot.allowsDecimal && Number(l.quantity) % 1 !== 0) return 'Whole numbers only'
     return null
   }
-  const invalid = chosen.some((l) => problem(l)) || chosen.length === 0 || (kind === 'issue' ? !toStoreId : !from || !recipientId)
-  const needsApproval = chosen.some((l) => lotOf(l.lotId)?.requiresApproval)
+  const needsApproval = kind === 'issue' && chosen.some((l) => lotOf(l.lotId)?.requiresApproval)
+  const activeLines = needsApproval ? chosen.filter((l) => lotOf(l.lotId)?.requiresApproval).length : 0
+  const invalid = chosen.some((l) => problem(l)) || chosen.length === 0 || (kind === 'issue' ? !toStoreId : !from || !recipientId) || (needsApproval && !approverId)
   const value = chosen.reduce((sum, l) => sum + Number(l.quantity) * (lotOf(l.lotId)?.unitCost ?? 0), 0)
 
   const save = useAction(() => {
     const body = {
       version, remarks,
-      ...(kind === 'issue' ? { toStoreId } : { fromStoreId: from, recipientUserId: recipientType === 'user' ? recipientId : null, recipientDepartmentId: recipientType === 'department' ? recipientId : null }),
+      ...(kind === 'issue' ? { toStoreId, approverId: needsApproval ? approverId : null } : { fromStoreId: from, recipientUserId: recipientType === 'user' ? recipientId : null, recipientDepartmentId: recipientType === 'department' ? recipientId : null }),
       items: chosen.map((l) => ({ lotId: l.lotId, quantity: Number(l.quantity), serialNumbers: l.serials })),
     }
     return transfer ? api.put(`${k.api}/${transfer.id}`, body).then(() => transfer.id) : api.post<number>(k.api, body)
@@ -95,6 +98,18 @@ function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
         </div>
       </Card>
 
+      {needsApproval && (
+        <Card className="mb-5 border-transit/40 bg-transit-soft/40">
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:items-end">
+            <Field group label="Approver for the Active items" required hint={approvers.length === 0 ? 'Nobody is on the approver list yet. Ask the admin to add approvers on the Approval setup page.' : undefined}>
+              <Picker label="Approver" placeholder="Choose who approves" value={approverId} onChange={setApproverId}
+                options={approvers.filter((a) => a.userId !== user?.id).map((a) => ({ value: a.userId, label: a.name, hint: a.roles ?? undefined }))} />
+            </Field>
+            <p className="text-[13px] text-ink">At dispatch the Passive and Admin items leave at once. The {activeLines} Active {activeLines === 1 ? 'line waits' : 'lines wait'}, reserved in the main store, until this person approves; then {activeLines === 1 ? 'it leaves' : 'they leave'} on its own.</p>
+          </div>
+        </Card>
+      )}
+
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <Card title="1. Choose the item and batch">
           {kind === 'distribution' && !from ? <Empty title="Choose the sub-store first" /> : <Loaded query={lotsQuery}>{() => itemOptions.length === 0 ? <Empty title="This store has no stock" /> : <>
@@ -106,7 +121,7 @@ function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
           </>}</Loaded>}
         </Card>
 
-        <Card title="2. Voucher lines" flush actions={needsApproval && <Badge tone="transit">Approval needed before dispatch</Badge>}>
+        <Card title="2. Voucher lines" flush actions={needsApproval && <Badge tone="transit">{activeLines} Active {activeLines === 1 ? 'line needs' : 'lines need'} approval</Badge>}>
           {lines.length === 0 ? <Empty title="Nothing chosen yet" /> : (
             <ul className="divide-y divide-line">
               {lines.map((l) => {

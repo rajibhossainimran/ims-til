@@ -12,6 +12,9 @@ namespace IMS.Application.Features.Inventory
         public decimal Available { get; set; }
         public decimal Damaged { get; set; }
 
+        /// <summary>Held for stock issue lines waiting for approval.</summary>
+        public decimal Reserved { get; set; }
+
         /// <summary>Value of the available quantity, each lot at its own price.</summary>
         public decimal Value { get; set; }
         public decimal MinimumStock { get; set; }
@@ -69,6 +72,9 @@ namespace IMS.Application.Features.Inventory
         public StockMovementType MovementType { get; set; }
         public decimal Quantity { get; set; }
         public decimal LotBalanceAfter { get; set; }
+
+        /// <summary>The item in this store, all batches of the same condition, after this entry.</summary>
+        public decimal ItemBalanceAfter { get; set; }
         public string DocumentNo { get; set; } = string.Empty;
         public string? PostedByName { get; set; }
         public string? Remarks { get; set; }

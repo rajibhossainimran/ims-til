@@ -98,7 +98,13 @@ namespace IMS.Application.Features.Transfers
             var userId = _access.UserId;
             var myRoles = _context.UserRoles.Where(r => r.UserId == userId && r.User.IsActive);
             var steps = _context.DocumentApprovalSteps.Where(s => s.DocumentType == request.Type);
-            return await (await _access.VisibleAsync(request.Type)).AsNoTracking()
+            // Stock issues: the lines waiting for this person. Older vouchers may still wait at a role-wise step.
+            var visible = (await _access.VisibleAsync(request.Type)).AsNoTracking();
+            var mine = request.Type == DocumentType.StockIssue
+                ? await visible.Where(t => t.ApproverId == userId && t.Items.Any(i => i.Approval == LineApproval.Pending))
+                    .OrderBy(t => t.Id).Select(TransferProjection.ToListDto).ToListAsync(cancellationToken)
+                : [];
+            var legacy = await visible
                 .Where(t => t.Status == TransferStatus.Submitted
                     && t.CreatedBy != userId && t.LastEditedBy != userId && t.SubmittedBy != userId)
                 .Where(t => !steps.Any(s => s.DocumentId == t.Id && s.Round == t.Round && s.ActedBy == userId))
@@ -108,6 +114,7 @@ namespace IMS.Application.Features.Transfers
                 .OrderBy(t => t.Id)
                 .Select(TransferProjection.ToListDto)
                 .ToListAsync(cancellationToken);
+            return [.. mine, .. legacy];
         }
     }
 
@@ -163,12 +170,17 @@ namespace IMS.Application.Features.Transfers
                     RecipientDepartmentId = t.RecipientDepartmentId,
                     RecipientDepartmentName = t.RecipientDepartment != null ? t.RecipientDepartment.Name : null,
                     LineCount = t.Items.Count,
+                    PendingLines = t.Items.Count(i => i.Approval == LineApproval.Pending),
+                    ApproverId = t.ApproverId,
+                    CreatedById = t.CreatedBy,
+                    DispatchedById = t.DispatchedBy,
+                    ApproverName = t.Approver != null ? t.Approver.FullName ?? t.Approver.Username : null,
                     Remarks = t.Remarks,
                     CreatedAt = t.CreatedAt,
                     CreatedByName = _context.Users.Where(u => u.Id == t.CreatedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
                     DispatchedAt = t.DispatchedAt,
                     DispatchedByName = _context.Users.Where(u => u.Id == t.DispatchedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
-                    NeedsApproval = t.Items.Any(i => i.Item.Category.RequiresDistributionApproval),
+                    NeedsApproval = t.Type == DocumentType.StockIssue && t.Items.Any(i => i.Item.Category.RequiresDistributionApproval),
                     Items = t.Items.OrderBy(i => i.Id).Select(i => new TransferItemDto
                     {
                         Id = i.Id,
@@ -184,7 +196,10 @@ namespace IMS.Application.Features.Transfers
                         GoodQuantity = i.GoodQuantity,
                         DamagedQuantity = i.DamagedQuantity,
                         ShortQuantity = i.ShortQuantity,
-                        InTransit = t.DispatchedAt == null ? 0 : i.Quantity - i.GoodQuantity - i.DamagedQuantity - i.ShortQuantity,
+                        Approval = i.Approval,
+                        RequiresApproval = i.Item.Category.RequiresDistributionApproval,
+                        InTransit = t.DispatchedAt == null || i.Approval == LineApproval.Pending || i.Approval == LineApproval.Rejected
+                            ? 0 : i.Quantity - i.GoodQuantity - i.DamagedQuantity - i.ShortQuantity,
                         SerialNumbers = i.SerialNumbers
                     }).ToList(),
                     ApprovalSteps = _context.DocumentApprovalSteps
@@ -282,7 +297,11 @@ namespace IMS.Application.Features.Transfers
         {
             await _access.EnsureAsync(PermissionModules.Receiving, PermissionActions.View);
             return await (await _access.ReceivableAsync()).AsNoTracking()
-                .Where(t => (t.Status == TransferStatus.Received) != request.Pending)
+                // A voucher whose remaining lines all wait for approval has nothing to receive yet.
+                .Where(t => request.Pending
+                    ? t.Status != TransferStatus.Received && t.Items.Any(i => (i.Approval == LineApproval.NotRequired || i.Approval == LineApproval.Approved)
+                        && i.Quantity > i.GoodQuantity + i.DamagedQuantity + i.ShortQuantity)
+                    : t.Status == TransferStatus.Received || t.Status == TransferStatus.PartiallyReceived)
                 .OrderByDescending(t => t.DispatchedAt).ThenByDescending(t => t.Id)
                 .Select(TransferProjection.ToListDto)
                 .ToPageAsync(request, cancellationToken);
@@ -418,6 +437,8 @@ namespace IMS.Application.Features.Transfers
             RecipientUserName = t.RecipientUser != null ? t.RecipientUser.FullName ?? t.RecipientUser.Username : null,
             RecipientDepartmentName = t.RecipientDepartment != null ? t.RecipientDepartment.Name : null,
             LineCount = t.Items.Count,
+            PendingLines = t.Items.Count(i => i.Approval == LineApproval.Pending),
+            ApproverName = t.Approver != null ? t.Approver.FullName ?? t.Approver.Username : null,
             CreatedAt = t.CreatedAt,
             DispatchedAt = t.DispatchedAt
         };

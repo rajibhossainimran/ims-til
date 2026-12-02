@@ -22,10 +22,11 @@ namespace IMS.Application.Features.Transfers.Commands
 
     internal static class TransferRules
     {
-        public static Task<bool> NeedsApprovalAsync(
-            IApplicationDbContext context, StockTransfer transfer, CancellationToken cancellationToken) =>
-            context.StockTransferItems.AnyAsync(
-                i => i.TransferId == transfer.Id && i.Item.Category.RequiresDistributionApproval, cancellationToken);
+        /// <summary>
+        /// Whole-voucher approval before dispatch. Only vouchers submitted before line approval existed still use it:
+        /// a stock issue now approves its Active lines after dispatch, and a distribution needs no approval.
+        /// </summary>
+        public static bool UsesVoucherApproval(StockTransfer transfer) => transfer.Status is TransferStatus.Submitted or TransferStatus.Approved;
     }
 
     // ============= SUBMIT =============
@@ -59,8 +60,11 @@ namespace IMS.Application.Features.Transfers.Commands
             if (!transfer.IsEditable)
                 throw new BadRequestException($"A voucher in status {transfer.Status} cannot be submitted.");
             TransferAccess.EnsureVersion(transfer, request.Version);
-            if (!await TransferRules.NeedsApprovalAsync(_context, transfer, cancellationToken))
-                throw new BadRequestException("This voucher needs no approval and can be dispatched directly.");
+            throw new BadRequestException(transfer.Type == DocumentType.StockIssue
+                ? "Dispatch it: Active items wait for the approver chosen on the voucher, the rest leave at once."
+                : "A distribution needs no approval and can be dispatched directly.");
+#pragma warning disable CS0162 // kept for vouchers submitted before line approval
+
 
             transfer.Round++;
             transfer.Status = TransferStatus.Submitted;
@@ -69,6 +73,7 @@ namespace IMS.Application.Features.Transfers.Commands
             await _approvals.StartAsync(transfer.Type, transfer.Id, transfer.Round, request.Remarks, cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
             return true;
+#pragma warning restore CS0162
         }
     }
 
@@ -186,9 +191,13 @@ namespace IMS.Application.Features.Transfers.Commands
             TransferAccess.EnsureVersion(transfer, request.Version);
 
             // Checked again here: an item may have moved to another category since the draft.
-            if (transfer.Status != TransferStatus.Approved &&
-                await TransferRules.NeedsApprovalAsync(_context, transfer, cancellationToken))
-                throw new BadRequestException("This voucher contains items that need approval before dispatch.");
+            var waiting = transfer.Type == DocumentType.StockIssue && transfer.Status != TransferStatus.Approved
+                ? (await IssueApproval.ApprovalLinesAsync(_context, transfer.Id, cancellationToken)).ToHashSet()
+                : [];
+            if (waiting.Count > 0)
+                await IssueApproval.EnsureApproverAsync(_context, transfer.ApproverId, _access.UserId, cancellationToken);
+            foreach (var item in transfer.Items)
+                item.Approval = waiting.Contains(item.Id) ? LineApproval.Pending : LineApproval.NotRequired;
             if (transfer.ToStoreId != null &&
                 !await _context.Stores.AnyAsync(s => s.Id == transfer.ToStoreId && s.IsActive, cancellationToken))
                 throw new BadRequestException("The recipient sub-store is inactive.");
@@ -199,12 +208,37 @@ namespace IMS.Application.Features.Transfers.Commands
             transfer.Version++;
             await _context.SaveChangesAsync(cancellationToken);
 
+            if (waiting.Count > 0)
+            {
+                var name = await _context.Users.Where(u => u.Id == transfer.ApproverId).Select(u => u.FullName ?? u.Username).SingleAsync(cancellationToken);
+                var me = await _context.Users.Where(u => u.Id == _access.UserId).Select(u => u.FullName ?? u.Username).SingleAsync(cancellationToken);
+                IssueApproval.AddHistory(_context, transfer, ApprovalAction.Submitted, _access.UserId, me,
+                    $"{waiting.Count} {(waiting.Count == 1 ? "line waits" : "lines wait")} for {name}");
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
+            // Released lines go on the way; waiting lines stay in the store, reserved so no other voucher takes them.
             var type = transfer.Type == DocumentType.StockIssue ? StockMovementType.IssueOut : StockMovementType.DistributionOut;
-            await _posting.PostAsync(transfer.Items.Select(i => new StockMovement(transfer.FromStoreId, i.LotId,
-                StockCondition.Good, type, -i.Quantity, i.Id, transfer.VoucherNo)).ToList(), cancellationToken);
+            var movements = new List<StockMovement>();
+            foreach (var i in transfer.Items)
+            {
+                if (i.Approval == LineApproval.Pending)
+                {
+                    movements.Add(new StockMovement(transfer.FromStoreId, i.LotId, StockCondition.Good, StockMovementType.Reserved, -i.Quantity, i.Id, transfer.VoucherNo));
+                    movements.Add(new StockMovement(transfer.FromStoreId, i.LotId, StockCondition.Reserved, StockMovementType.Reserved, i.Quantity, i.Id, transfer.VoucherNo));
+                }
+                else
+                {
+                    movements.Add(new StockMovement(transfer.FromStoreId, i.LotId, StockCondition.Good, type, -i.Quantity, i.Id, transfer.VoucherNo));
+                }
+            }
+            await _posting.PostAsync(movements, cancellationToken);
             foreach (var item in transfer.Items.OrderBy(i => i.LotId))
+            {
+                var pending = item.Approval == LineApproval.Pending;
                 await _access.MoveSerialsAsync(item.LotId, item.SerialNumbers, transfer.FromStoreId, StockCondition.Good,
-                    null, StockCondition.Good, cancellationToken);
+                    pending ? transfer.FromStoreId : null, pending ? StockCondition.Reserved : StockCondition.Good, cancellationToken);
+            }
             return true;
         }
     }

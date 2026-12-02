@@ -23,6 +23,9 @@ namespace IMS.Application.Features.Transfers.Commands
         public long? RecipientUserId { get; set; }
         public long? RecipientDepartmentId { get; set; }
         public string? Remarks { get; set; }
+
+        /// <summary>Stock issue with Active items: who approves them, from the approver list.</summary>
+        public long? ApproverId { get; set; }
         public List<TransferItemInput> Items { get; set; } = new();
     }
 
@@ -86,6 +89,7 @@ namespace IMS.Application.Features.Transfers.Commands
             await _access.EnsureCanActOnStoreAsync(from.Id, cancellationToken);
             await EnsureRecipientAsync(request, cancellationToken);
             var lines = await BuildLinesAsync(request, from.Id, cancellationToken);
+            var needsApprovalLines = lines.Any(l => l.Lot.Item.Category.RequiresDistributionApproval);
 
             if (transfer == null)
             {
@@ -116,6 +120,7 @@ namespace IMS.Application.Features.Transfers.Commands
                 if (existing == null)
                 {
                     line.Transfer = transfer;
+                    line.Lot = null!; // read without tracking; the id is enough
                     _context.StockTransferItems.Add(line);
                 }
                 else
@@ -124,6 +129,12 @@ namespace IMS.Application.Features.Transfers.Commands
                     existing.SerialNumbers = line.SerialNumbers;
                 }
             }
+
+            // Checked again at dispatch, since a category or the approver list may change meanwhile.
+            var needsApproval = isIssue && needsApprovalLines;
+            if (needsApproval)
+                await IssueApproval.EnsureApproverAsync(_context, request.ApproverId, _access.UserId, cancellationToken);
+            transfer.ApproverId = needsApproval ? request.ApproverId : null;
 
             await _context.SaveChangesAsync(cancellationToken);
             return transfer.Id;
@@ -162,6 +173,7 @@ namespace IMS.Application.Features.Transfers.Commands
             var lotIds = request.Items.Select(i => i.LotId).ToList();
             var lots = await _context.StockLots.AsNoTracking()
                 .Include(l => l.Item).ThenInclude(i => i.BaseUnit)
+                .Include(l => l.Item).ThenInclude(i => i.Category)
                 .Where(l => lotIds.Contains(l.Id))
                 .ToDictionaryAsync(l => l.Id, cancellationToken);
             var available = await _context.StockBalances
@@ -183,7 +195,7 @@ namespace IMS.Application.Features.Transfers.Commands
                         && s.Condition == StockCondition.Good && serials.Contains(s.SerialNo), cancellationToken) != serials.Count)
                     throw new BadRequestException($"{lot.Item.Name}: one or more serial numbers are not available.");
 
-                lines.Add(new StockTransferItem { ItemId = lot.ItemId, LotId = lot.Id, Quantity = input.Quantity, SerialNumbers = serials });
+                lines.Add(new StockTransferItem { ItemId = lot.ItemId, LotId = lot.Id, Lot = lot, Quantity = input.Quantity, SerialNumbers = serials });
             }
             return lines;
         }

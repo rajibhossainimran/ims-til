@@ -40,6 +40,7 @@ namespace IMS.Application.Common.Interfaces
 
         // Approvals
         DbSet<ApprovalStep> ApprovalSteps { get; }
+        DbSet<ApprovalApprover> ApprovalApprovers { get; }
         DbSet<DocumentApprovalStep> DocumentApprovalSteps { get; }
         DbSet<ApprovalHistory> ApprovalHistories { get; }
 
@@ -56,6 +57,8 @@ namespace IMS.Application.Common.Interfaces
         DbSet<ReceiptItem> ReceiptItems { get; }
         DbSet<ShortageResolution> ShortageResolutions { get; }
         DbSet<DamageResolution> DamageResolutions { get; }
+        DbSet<StockReturn> StockReturns { get; }
+        DbSet<StockReturnItem> StockReturnItems { get; }
 
         DbSet<AuditLog> AuditLogs { get; }
 

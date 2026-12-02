@@ -11,6 +11,7 @@ export const APP_ROUTES = {
   STOCK_ISSUES: '/app/stock-issues',
   DISTRIBUTIONS: '/app/distributions',
   RECEIVING: '/app/receiving',
+  RETURNS: '/app/stock-returns',
   SHORTAGES: '/app/shortages',
   DAMAGED: '/app/damaged-stock',
   MONTHLY_REPORT: '/app/reports/monthly-stock',

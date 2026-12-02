@@ -5,9 +5,9 @@ import { cn } from '@/shared/lib/utils'
 import { Button, IconButton } from './button'
 import { Field, Textarea } from './form'
 
-export function Dialog({ open, onClose, title, description, children, footer, wide, side, dismissable }: {
+export function Dialog({ open, onClose, title, description, children, footer, wide, dismissable }: {
   open: boolean; onClose: () => void; title: string; description?: string
-  children: ReactNode; footer?: ReactNode; wide?: boolean; side?: boolean
+  children: ReactNode; footer?: ReactNode; wide?: boolean
   /** Nothing to lose: a click outside closes it. */
   dismissable?: boolean
 }) {
@@ -17,12 +17,11 @@ export function Dialog({ open, onClose, title, description, children, footer, wi
         <Radix.Overlay className="no-print fixed inset-0 z-40 bg-ink/50" />
         <Radix.Content aria-describedby={undefined}
           // Dropdown menus live outside the dialog, and a stray click must not throw away a filled form.
-          onInteractOutside={(e) => { if (!(side || dismissable) || (e.target as Element).closest('.pick__menu')) e.preventDefault() }}
+          onInteractOutside={(e) => { if (!dismissable || (e.target as Element).closest('.pick__menu')) e.preventDefault() }}
           onEscapeKeyDown={(e) => { if (document.querySelector('.pick__menu')) e.preventDefault() }}
           className={cn('pop fixed z-50 flex flex-col bg-white shadow-2xl focus:outline-none',
-            side ? 'inset-y-0 right-0 w-full max-w-2xl'
-              : 'inset-x-0 bottom-0 max-h-[92dvh] w-full rounded-t-2xl sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[calc(100%-24px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl',
-            !side && (wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'))}>
+            'inset-x-0 bottom-0 max-h-[92dvh] w-full rounded-t-2xl sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[calc(100%-24px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl',
+            wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
           <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-5">
             <div className="min-w-0 break-words">
               <Radix.Title className="text-lg font-bold text-ink">{title}</Radix.Title>

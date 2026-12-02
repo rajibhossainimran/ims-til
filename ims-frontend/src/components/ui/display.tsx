@@ -114,18 +114,36 @@ export function Table<T>({ columns, rows, rowKey, empty, footer }: {
   )
 }
 
-export function Pagination({ page, totalPages, totalCount, onPage }: { page: number; totalPages: number; totalCount: number; onPage: (page: number) => void }) {
+export const PAGE_SIZES = [10, 20, 50, 100]
+
+/** Page buttons, and the number of rows per page when onPageSize is given. */
+export function Pagination({ page, totalPages, totalCount, onPage, pageSize, onPageSize }: {
+  page: number; totalPages: number; totalCount: number; onPage: (page: number) => void
+  pageSize?: number; onPageSize?: (size: number) => void
+}) {
   if (totalCount === 0) return null
+  const first = pageSize ? (page - 1) * pageSize + 1 : 0
+  const last = pageSize ? Math.min(page * pageSize, totalCount) : 0
   return (
-    <div className="no-print flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-4 py-2.5 text-[13px] text-muted">
-      <span>{totalCount} {totalCount === 1 ? 'record' : 'records'}</span>
-      {totalPages > 1 && (
-        <span className="flex items-center gap-1">
-          <IconButton label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft className="size-4" /></IconButton>
-          Page {page} of {totalPages}
-          <IconButton label="Next page" disabled={page >= totalPages} onClick={() => onPage(page + 1)}><ChevronRight className="size-4" /></IconButton>
-        </span>
-      )}
+    <div className="no-print flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-4 py-2.5 text-[13px] text-muted">
+      <span>{pageSize ? `${first}–${last} of ${totalCount}` : `${totalCount} ${totalCount === 1 ? 'record' : 'records'}`}</span>
+      <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {onPageSize && (
+          <label className="flex items-center gap-2">Rows per page
+            <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}
+              className="h-8 rounded-lg border border-line bg-white px-2 font-semibold text-ink focus:border-brand focus:outline-none pointer-coarse:h-10">
+              {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+        )}
+        {totalPages > 1 && (
+          <span className="flex items-center gap-1">
+            <IconButton label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft className="size-4" /></IconButton>
+            Page {page} of {totalPages}
+            <IconButton label="Next page" disabled={page >= totalPages} onClick={() => onPage(page + 1)}><ChevronRight className="size-4" /></IconButton>
+          </span>
+        )}
+      </span>
     </div>
   )
 }

@@ -26,6 +26,30 @@ namespace IMS.Infrastructure.Persistence.Migrations
             modelBuilder.HasSequence("EntityFrameworkHiLoSequence")
                 .IncrementsBy(10);
 
+            modelBuilder.Entity("IMS.Domain.Entities.Approvals.ApprovalApprover", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseHiLo(b.Property<long>("Id"), "EntityFrameworkHiLoSequence");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("DocumentType", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("approval_approvers", (string)null);
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Approvals.ApprovalHistory", b =>
                 {
                     b.Property<long>("Id")
@@ -1282,6 +1306,121 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.ToTable("shortage_resolutions", (string)null);
                 });
 
+            modelBuilder.Entity("IMS.Domain.Entities.Transfers.StockReturn", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseHiLo(b.Property<long>("Id"), "EntityFrameworkHiLoSequence");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Remarks")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ReturnNo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("SourceDepartmentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SourceName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long?>("SourceStoreId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SourceUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("StoreId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedBy")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReturnNo")
+                        .IsUnique();
+
+                    b.HasIndex("SourceDepartmentId");
+
+                    b.HasIndex("SourceStoreId");
+
+                    b.HasIndex("SourceUserId");
+
+                    b.HasIndex("StoreId", "CreatedAt");
+
+                    b.ToTable("stock_returns", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_stock_returns_Source", "(\"Source\" = 1 AND num_nonnulls(\"SourceStoreId\") = 1 AND num_nonnulls(\"SourceUserId\", \"SourceDepartmentId\", \"SourceName\") = 0) OR (\"Source\" = 2 AND num_nonnulls(\"SourceUserId\") = 1 AND num_nonnulls(\"SourceStoreId\", \"SourceDepartmentId\", \"SourceName\") = 0) OR (\"Source\" = 3 AND num_nonnulls(\"SourceDepartmentId\") = 1 AND num_nonnulls(\"SourceStoreId\", \"SourceUserId\", \"SourceName\") = 0) OR (\"Source\" = 4 AND num_nonnulls(\"SourceName\") = 1 AND num_nonnulls(\"SourceStoreId\", \"SourceUserId\", \"SourceDepartmentId\") = 0)");
+                        });
+                });
+
+            modelBuilder.Entity("IMS.Domain.Entities.Transfers.StockReturnItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseHiLo(b.Property<long>("Id"), "EntityFrameworkHiLoSequence");
+
+                    b.Property<int>("Condition")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("LotId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<long>("ReturnId")
+                        .HasColumnType("bigint");
+
+                    b.PrimitiveCollection<List<string>>("SerialNumbers")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("LotId");
+
+                    b.HasIndex("ReturnId", "LotId", "Condition")
+                        .IsUnique();
+
+                    b.ToTable("stock_return_items", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_stock_return_items_Quantity", "\"Quantity\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Transfers.StockTransfer", b =>
                 {
                     b.Property<long>("Id")
@@ -1289,6 +1428,9 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseHiLo(b.Property<long>("Id"), "EntityFrameworkHiLoSequence");
+
+                    b.Property<long?>("ApproverId")
+                        .HasColumnType("bigint");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1350,6 +1492,8 @@ namespace IMS.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ApproverId");
+
                     b.HasIndex("FromStoreId");
 
                     b.HasIndex("RecipientDepartmentId");
@@ -1376,6 +1520,9 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseHiLo(b.Property<long>("Id"), "EntityFrameworkHiLoSequence");
+
+                    b.Property<int>("Approval")
+                        .HasColumnType("integer");
 
                     b.Property<decimal>("DamagedQuantity")
                         .HasPrecision(18, 3)
@@ -1419,6 +1566,17 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_stock_transfer_items_Quantity", "\"Quantity\" > 0 AND \"GoodQuantity\" >= 0 AND \"DamagedQuantity\" >= 0 AND \"ShortQuantity\" >= 0 AND \"GoodQuantity\" + \"DamagedQuantity\" + \"ShortQuantity\" <= \"Quantity\"");
                         });
+                });
+
+            modelBuilder.Entity("IMS.Domain.Entities.Approvals.ApprovalApprover", b =>
+                {
+                    b.HasOne("IMS.Domain.Entities.Identity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("IMS.Domain.Entities.Approvals.ApprovalStep", b =>
@@ -1768,8 +1926,72 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Navigation("ReceiptItem");
                 });
 
+            modelBuilder.Entity("IMS.Domain.Entities.Transfers.StockReturn", b =>
+                {
+                    b.HasOne("IMS.Domain.Entities.Organization.Department", "SourceDepartment")
+                        .WithMany()
+                        .HasForeignKey("SourceDepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("IMS.Domain.Entities.Organization.Store", "SourceStore")
+                        .WithMany()
+                        .HasForeignKey("SourceStoreId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("IMS.Domain.Entities.Identity.User", "SourceUser")
+                        .WithMany()
+                        .HasForeignKey("SourceUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("IMS.Domain.Entities.Organization.Store", "Store")
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("SourceDepartment");
+
+                    b.Navigation("SourceStore");
+
+                    b.Navigation("SourceUser");
+
+                    b.Navigation("Store");
+                });
+
+            modelBuilder.Entity("IMS.Domain.Entities.Transfers.StockReturnItem", b =>
+                {
+                    b.HasOne("IMS.Domain.Entities.Catalog.Item", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("IMS.Domain.Entities.Inventory.StockLot", "Lot")
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("IMS.Domain.Entities.Transfers.StockReturn", "Return")
+                        .WithMany("Items")
+                        .HasForeignKey("ReturnId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Item");
+
+                    b.Navigation("Lot");
+
+                    b.Navigation("Return");
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Transfers.StockTransfer", b =>
                 {
+                    b.HasOne("IMS.Domain.Entities.Identity.User", "Approver")
+                        .WithMany()
+                        .HasForeignKey("ApproverId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("IMS.Domain.Entities.Organization.Store", "FromStore")
                         .WithMany()
                         .HasForeignKey("FromStoreId")
@@ -1790,6 +2012,8 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ToStoreId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Approver");
 
                     b.Navigation("FromStore");
 
@@ -1873,6 +2097,11 @@ namespace IMS.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("IMS.Domain.Entities.Transfers.ReceiptItem", b =>
                 {
                     b.Navigation("Resolutions");
+                });
+
+            modelBuilder.Entity("IMS.Domain.Entities.Transfers.StockReturn", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("IMS.Domain.Entities.Transfers.StockTransfer", b =>

@@ -3,6 +3,7 @@ using IMS.Application.Common.Exceptions;
 using IMS.Application.Common.Interfaces;
 using IMS.Application.Features.Approvals;
 using IMS.Application.Features.Reports.Queries;
+using IMS.Application.Features.Returns;
 using IMS.Application.Features.Transfers;
 using IMS.Application.Features.Transfers.Commands;
 using IMS.Domain.Entities.Approvals;
@@ -62,8 +63,8 @@ namespace IMS.Integration.Tests
             _context.AddRange(_mirpur, _savar, _hr);
 
             string[] voucher = ["VIEW", "CREATE", "UPDATE", "DELETE", "SUBMIT", "DISPATCH"];
-            var keeper = NewRole("Keeper", [.. voucher.Select(a => "STOCK_ISSUE." + a), "SHORTAGE.VIEW", "SHORTAGE.RESOLVE"]);
-            var site = NewRole("Site", [.. voucher.Select(a => "DISTRIBUTION." + a), "RECEIVING.VIEW", "RECEIVING.RECEIVE",
+            var keeper = NewRole("Keeper", [.. voucher.Select(a => "STOCK_ISSUE." + a), "STOCK_RETURN.VIEW", "STOCK_RETURN.CREATE", "MAIN_STORE.VIEW", "SHORTAGE.VIEW", "SHORTAGE.RESOLVE"]);
+            var site = NewRole("Site", [.. voucher.Select(a => "DISTRIBUTION." + a), "STOCK_RETURN.VIEW", "STOCK_RETURN.CREATE", "RECEIVING.VIEW", "RECEIVING.RECEIVE",
                 "DAMAGED_STOCK.VIEW", "DAMAGED_STOCK.RESOLVE", "SHORTAGE.VIEW", "SHORTAGE.RESOLVE"]);
             var receiver = NewRole("Receiver", ["RECEIVING.VIEW", "RECEIVING.RECEIVE"]);
             var approver = NewRole("Approver", ["STOCK_ISSUE.VIEW", "DISTRIBUTION.VIEW"]);
@@ -75,8 +76,7 @@ namespace IMS.Integration.Tests
             _endUser = NewUser("end", receiver);
             _colleague = NewUser("colleague", receiver);
             _colleague.Department = _hr;
-            foreach (var type in new[] { DocumentType.StockIssue, DocumentType.Distribution })
-                _context.ApprovalSteps.Add(new ApprovalStep { DocumentType = type, StepNumber = 1, Role = approver });
+            _context.ApprovalApprovers.Add(new ApprovalApprover { DocumentType = DocumentType.StockIssue, User = _approver });
 
             Category C(string code) => _context.Categories.Single(c => c.Code == code);
             Unit U(string code) => _context.Units.Single(u => u.Code == code);
@@ -150,10 +150,19 @@ namespace IMS.Integration.Tests
         private Task<long> Save(User user, SaveTransferCommand command) => As(user, (c, a, _) =>
             new SaveTransferCommandHandler(c, a, new DocumentNumberService(c)).Handle(command, default));
 
+        /// <summary>With an Active line, the approver is the test approver.</summary>
         private Task<long> Issue(params TransferItemInput[] lines) => Save(_keeper, new SaveTransferCommand
         {
-            Type = DocumentType.StockIssue, ToStoreId = _mirpur.Id, Items = [.. lines]
+            Type = DocumentType.StockIssue, ToStoreId = _mirpur.Id, Items = [.. lines],
+            ApproverId = lines.Any(l => l.LotId == _switch.Id) ? _approver.Id : null
         });
+
+        private async Task<TransferStatus> DecideLines(User user, long id, bool approve)
+        {
+            var command = new DecideIssueLinesCommand { Id = id, Version = (await Get(id)).Version, Approve = approve, Remarks = "r" };
+            return await As(user, (c, a, u) => new DecideIssueLinesCommandHandler(c, a, new StockPostingService(c, u),
+                new PermissionService(c, new MemoryCache(new MemoryCacheOptions()))).Handle(command, default));
+        }
 
         private Task<long> Distribute(User by, Store from, User? to, Department? department, params TransferItemInput[] lines) =>
             Save(by, new SaveTransferCommand
@@ -225,12 +234,9 @@ namespace IMS.Integration.Tests
         private async Task<long> DeliverToMirpur(StockLot lot, decimal quantity, params string[] serials)
         {
             var id = await Issue(Line(lot, quantity, serials));
-            if (lot == _switch)
-            {
-                await Submit(_keeper, id);
-                await Decide(_approver, id);
-            }
             await Dispatch(_keeper, id);
+            if (lot == _switch)
+                await DecideLines(_approver, id, true);
             await Receive(_site, id, Full);
             return id;
         }
@@ -268,28 +274,73 @@ namespace IMS.Integration.Tests
         }
 
         [PostgresFact]
-        public async Task ActiveItem_CannotLeaveWithoutApproval()
+        public async Task MixedIssue_PassiveLeaves_ActiveWaitsReserved_ForTheChosenApprover()
         {
-            var id = await Issue(Line(_cable, 1), Line(_switch, 2)); // one Active line is enough
-            await Assert.ThrowsAsync<BadRequestException>(() => Dispatch(_keeper, id));
-            await Submit(_keeper, id);
-            await Assert.ThrowsAsync<BadRequestException>(() => Dispatch(_keeper, id));
-            await Assert.ThrowsAsync<ForbiddenAccessException>(() => Decide(_site, id));
-            Assert.Equal(TransferStatus.Returned, await Decide(_approver, id, ApprovalAction.Returned));
-            await Assert.ThrowsAsync<BadRequestException>(() => Dispatch(_keeper, id));
-            await Submit(_keeper, id);
-            Assert.Equal(TransferStatus.Approved, await Decide(_approver, id));
+            // 5 Passive and 2 Active on one voucher.
+            await Assert.ThrowsAsync<BadRequestException>(() => Save(_keeper, new SaveTransferCommand
+            {
+                Type = DocumentType.StockIssue, ToStoreId = _mirpur.Id, Items = [Line(_cable, 5), Line(_switch, 2)]
+            })); // no approver chosen
+            await Assert.ThrowsAsync<BadRequestException>(() => Save(_keeper, new SaveTransferCommand
+            {
+                Type = DocumentType.StockIssue, ToStoreId = _mirpur.Id, Items = [Line(_cable, 5), Line(_switch, 2)], ApproverId = _site.Id
+            })); // not on the approver list
+            var id = await Issue(Line(_cable, 5), Line(_switch, 2));
+            await Assert.ThrowsAsync<BadRequestException>(() => Submit(_keeper, id)); // no separate submit any more
             await Dispatch(_keeper, id);
-            Assert.Equal(8, await Stock(_main, _switch));
+
+            Assert.Equal((95m, 8m, 2m), (await Stock(_main, _cable), await Stock(_main, _switch), await Stock(_main, _switch, StockCondition.Reserved)));
+            var voucher = await Get(id);
+            Assert.Equal((5m, 0m), (voucher.Items.Single(i => i.LotId == _cable.Id).InTransit, voucher.Items.Single(i => i.LotId == _switch.Id).InTransit));
+            var pending = await As(_approver, (c, a, _) => new GetMyPendingTransfersQueryHandler(c, a)
+                .Handle(new GetMyPendingTransfersQuery { Type = DocumentType.StockIssue }, default));
+            Assert.Equal(id, pending.Single().Id);
+
+            // The Passive lines can be received now; the Active lines cannot.
+            await Assert.ThrowsAsync<BadRequestException>(() => Receive(_site, id, Full));
+            await Receive(_site, id, i => i.LotId == _cable.Id ? Full(i) : new ReceiptItemInput());
+            Assert.Equal((5m, TransferStatus.PartiallyReceived), (await Stock(_mirpur, _cable), (await Get(id)).Status));
+
+            await Assert.ThrowsAsync<ForbiddenAccessException>(() => DecideLines(_site, id, true));   // not the approver
+            await Assert.ThrowsAsync<ForbiddenAccessException>(() => DecideLines(_keeper, id, true)); // prepared it
+            Assert.Equal(TransferStatus.PartiallyReceived, await DecideLines(_approver, id, true));
+            Assert.Equal((0m, 8m), (await Stock(_main, _switch, StockCondition.Reserved), await Stock(_main, _switch)));
+            await Assert.ThrowsAsync<BadRequestException>(() => DecideLines(_approver, id, true)); // nothing waits now
+
+            await Receive(_site, id, i => i.LotId == _switch.Id ? Full(i) : new ReceiptItemInput());
+            Assert.Equal((2m, TransferStatus.Received), (await Stock(_mirpur, _switch), (await Get(id)).Status));
+            await AssertLedgerMatchesBalances();
         }
 
         [PostgresFact]
+        public async Task RejectedActiveLines_GoBackToStock_AndReservedStockIsNotGivenTwice()
+        {
+            var id = await Issue(Line(_switch, 7));
+            await Dispatch(_keeper, id);
+            Assert.Equal(TransferStatus.Dispatched, (await Get(id)).Status);
+            var incoming = await As(_site, (_, a, _) => new GetIncomingTransfersQueryHandler(a).Handle(new GetIncomingTransfersQuery(), default));
+            Assert.Empty(incoming.Items); // all of it waits, nothing to receive yet
+
+            await Assert.ThrowsAsync<BadRequestException>(() => Issue(Line(_switch, 4))); // only 3 are free
+            var other = await Issue(Line(_switch, 3));
+
+            await Assert.ThrowsAsync<BadRequestException>(() => As(_approver, (c, a, u) => new DecideIssueLinesCommandHandler(c, a,
+                new StockPostingService(c, u), new PermissionService(c, new MemoryCache(new MemoryCacheOptions())))
+                .Handle(new DecideIssueLinesCommand { Id = id, Version = 1, Approve = false }, default))); // reject needs remarks
+            Assert.Equal(TransferStatus.Received, await DecideLines(_approver, id, false));
+            Assert.Equal((10m, 0m), (await Stock(_main, _switch), await Stock(_main, _switch, StockCondition.Reserved)));
+            Assert.Equal(LineApproval.Rejected, (await Get(id)).Items.Single().Approval);
+            await Dispatch(_keeper, other);
+            await AssertLedgerMatchesBalances();
+        }
+
+                [PostgresFact]
         public async Task CategoryChangedAfterDraft_IsCheckedAtDispatch()
         {
             var id = await Issue(Line(_cable, 1));
             _context.Categories.Single(c => c.Code == "PASSIVE").RequiresDistributionApproval = true;
             await _context.SaveChangesAsync();
-            await Assert.ThrowsAsync<BadRequestException>(() => Dispatch(_keeper, id));
+            await Assert.ThrowsAsync<BadRequestException>(() => Dispatch(_keeper, id)); // now it needs an approver
         }
 
         [PostgresFact]
@@ -418,16 +469,11 @@ namespace IMS.Integration.Tests
         }
 
         [PostgresFact]
-        public async Task Distribution_ToDepartment_AndActiveApproval()
+        public async Task Distribution_ToDepartment_NeedsNoApproval_EvenForActiveItems()
         {
             await DeliverToMirpur(_switch, 4);
             var id = await Distribute(_site, _mirpur, null, _hr, Line(_switch, 3));
-            await Assert.ThrowsAsync<BadRequestException>(() => Dispatch(_site, id));
-            await Submit(_site, id);
-            var pending = await As(_approver, (c, a, _) => new GetMyPendingTransfersQueryHandler(c, a)
-                .Handle(new GetMyPendingTransfersQuery { Type = DocumentType.Distribution }, default));
-            Assert.Equal(id, pending.Single().Id);
-            await Decide(_approver, id);
+            await Assert.ThrowsAsync<BadRequestException>(() => Submit(_site, id));
             await Dispatch(_site, id);
             await Assert.ThrowsAsync<NotFoundException>(() => Receive(_endUser, id, Full));
             await Receive(_colleague, id, Full);
@@ -546,6 +592,92 @@ namespace IMS.Integration.Tests
                 .Handle(new GetTransferQuery { Type = DocumentType.StockIssue, Id = id }, default)));
             var shortages = await As(_keeper, (c, a, _) => new GetShortagesQueryHandler(c, a).Handle(new GetShortagesQuery(), default));
             Assert.Empty(shortages.Items);
+        }
+
+        // ============= STOCK RETURNS =============
+        private Task<long> TakeBack(User user, Store into, ReturnSource source, long? from, params ReturnLineInput[] lines) =>
+            As(user, (c, a, u) => new CreateStockReturnCommandHandler(c, a, new StockPostingService(c, u), new DocumentNumberService(c))
+                .Handle(new CreateStockReturnCommand
+                {
+                    StoreId = into.Id, Source = source, Remarks = "Came back",
+                    SourceStoreId = source == ReturnSource.SubStore ? from : null,
+                    SourceUserId = source == ReturnSource.User ? from : null,
+                    SourceDepartmentId = source == ReturnSource.Department ? from : null,
+                    SourceName = source == ReturnSource.External ? "Client office" : null,
+                    Items = [.. lines]
+                }, default));
+
+        private static ReturnLineInput Back(StockLot lot, decimal quantity, StockCondition condition = StockCondition.Good, params string[] serials) =>
+            new() { LotId = lot.Id, Quantity = quantity, Condition = condition, SerialNumbers = [.. serials] };
+
+        private async Task<ItemSerial> Serial(string no) => await _context.ItemSerials.AsNoTracking().SingleAsync(s => s.SerialNo == no);
+
+        private Task<IMS.Application.Common.Models.PaginatedList<StockReturnListDto>> ReturnsSeenBy(User user) =>
+            As(user, (c, a, _) => new GetStockReturnsQueryHandler(c, a, new PermissionService(c, new MemoryCache(new MemoryCacheOptions())))
+                .Handle(new GetStockReturnsQuery(), default));
+
+        [PostgresFact]
+        public async Task MainStore_TakesBackFromSubStore_GoodAndDamaged_InOneStep()
+        {
+            await DeliverToMirpur(_cable, 30);
+            await DeliverToMirpur(_router, 2, "R1", "R2");
+
+            var id = await TakeBack(_keeper, _main, ReturnSource.SubStore, _mirpur.Id,
+                Back(_cable, 10), Back(_cable, 5, StockCondition.Damaged), Back(_router, 1, StockCondition.Good, "R1"));
+
+            Assert.Equal(15, await Stock(_mirpur, _cable));
+            Assert.Equal(80, await Stock(_main, _cable)); // 100 - 30 + 10 good
+            Assert.Equal(5, await Stock(_main, _cable, StockCondition.Damaged));
+            Assert.Equal((long?)_main.Id, (await Serial("R1")).StoreId);
+            Assert.Equal((long?)_mirpur.Id, (await Serial("R2")).StoreId);
+            var ledger = await _context.StockLedger.AsNoTracking().Where(e => e.DocumentNo.StartsWith("RET-")).ToListAsync();
+            Assert.Equal(3, ledger.Count(e => e.MovementType == StockMovementType.ReturnOut && e.StoreId == _mirpur.Id));
+            Assert.Equal(3, ledger.Count(e => e.MovementType == StockMovementType.ReturnIn && e.StoreId == _main.Id));
+
+            // Not more than the sub-store holds, and not a piece it does not hold.
+            Assert.False(await Succeeds(() => TakeBack(_keeper, _main, ReturnSource.SubStore, _mirpur.Id, Back(_cable, 16))));
+            Assert.False(await Succeeds(() => TakeBack(_keeper, _main, ReturnSource.SubStore, _mirpur.Id, Back(_router, 1, StockCondition.Good, "R3"))));
+            Assert.Equal(15, await Stock(_mirpur, _cable));
+
+            // Into the Main Store: open to everyone with the permission.
+            var seen = await ReturnsSeenBy(_otherSite);
+            Assert.Equal(id, Assert.Single(seen.Items).Id);
+            Assert.Equal("Mirpur", seen.Items[0].SourceText);
+            await AssertLedgerMatchesBalances();
+        }
+
+        [PostgresFact]
+        public async Task SubStore_TakesBackFromUser_Department_AndOutside()
+        {
+            await DeliverToMirpur(_router, 2, "R1", "R2");
+            var given = await Distribute(_site, _mirpur, _endUser, null, Line(_router, 1, "R2"));
+            await Dispatch(_site, given);
+            Assert.Null((await Serial("R2")).StoreId);
+
+            await TakeBack(_site, _mirpur, ReturnSource.User, _endUser.Id, Back(_router, 2, StockCondition.Damaged, "R2", "NEW-9"));
+            Assert.Equal(2, await Stock(_mirpur, _router, StockCondition.Damaged));
+            Assert.Equal(StockCondition.Damaged, (await Serial("R2")).Condition);
+            Assert.Equal((long?)_mirpur.Id, (await Serial("NEW-9")).StoreId);
+            // A piece still in a store cannot come back from a person.
+            Assert.False(await Succeeds(() => TakeBack(_site, _mirpur, ReturnSource.User, _endUser.Id, Back(_router, 1, StockCondition.Good, "R3"))));
+
+            await TakeBack(_site, _mirpur, ReturnSource.Department, _hr.Id, Back(_cable, 4));
+            Assert.Equal(4, await Stock(_mirpur, _cable));
+
+            var external = await TakeBack(_site, _mirpur, ReturnSource.External, null,
+                new ReturnLineInput { ItemId = _cable.ItemId, UnitCost = 7.5m, Quantity = 12 });
+            var line = await _context.StockReturnItems.AsNoTracking().Include(i => i.Lot).SingleAsync(i => i.ReturnId == external);
+            Assert.Equal((StockLotSource.Returned, 7.5m), (line.Lot.Source, line.Lot.UnitCost));
+            Assert.Equal(12, await Stock(_mirpur, line.Lot));
+
+            // Who may take what in.
+            Assert.False(await Succeeds(() => TakeBack(_keeper, _main, ReturnSource.External, null, new ReturnLineInput { ItemId = _cable.ItemId, UnitCost = 1, Quantity = 1 })));
+            Assert.False(await Succeeds(() => TakeBack(_site, _mirpur, ReturnSource.SubStore, _savar.Id, Back(_cable, 1))));
+            await Assert.ThrowsAsync<ForbiddenAccessException>(() => TakeBack(_site, _main, ReturnSource.SubStore, _savar.Id, Back(_cable, 1)));
+            await Assert.ThrowsAsync<ForbiddenAccessException>(() => TakeBack(_otherSite, _mirpur, ReturnSource.User, _endUser.Id, Back(_cable, 1)));
+            Assert.Empty((await ReturnsSeenBy(_otherSite)).Items); // Savar does not see what came into Mirpur
+            Assert.Equal(3, (await ReturnsSeenBy(_site)).TotalCount);
+            await AssertLedgerMatchesBalances();
         }
     }
 }

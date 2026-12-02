@@ -15,6 +15,10 @@ namespace IMS.Application.Features.Transfers
         public string? RecipientUserName { get; set; }
         public string? RecipientDepartmentName { get; set; }
         public int LineCount { get; set; }
+
+        /// <summary>Stock issue lines waiting for their approver.</summary>
+        public int PendingLines { get; set; }
+        public string? ApproverName { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? DispatchedAt { get; set; }
     }
@@ -30,6 +34,9 @@ namespace IMS.Application.Features.Transfers
         public string? CreatedByName { get; set; }
         public string? DispatchedByName { get; set; }
         public bool NeedsApproval { get; set; }
+        public long? ApproverId { get; set; }
+        public long? CreatedById { get; set; }
+        public long? DispatchedById { get; set; }
         public List<TransferItemDto> Items { get; set; } = new();
         public List<PurchaseApprovalStepDto> ApprovalSteps { get; set; } = new();
         public List<ReceiptDto> Receipts { get; set; } = new();
@@ -50,8 +57,10 @@ namespace IMS.Application.Features.Transfers
         public decimal GoodQuantity { get; set; }
         public decimal DamagedQuantity { get; set; }
         public decimal ShortQuantity { get; set; }
+        public LineApproval Approval { get; set; }
+        public bool RequiresApproval { get; set; }
 
-        /// <summary>Dispatched but not yet confirmed; zero before dispatch.</summary>
+        /// <summary>Dispatched but not yet confirmed; zero before dispatch and while waiting for approval.</summary>
         public decimal InTransit { get; set; }
         public List<string> SerialNumbers { get; set; } = new();
     }

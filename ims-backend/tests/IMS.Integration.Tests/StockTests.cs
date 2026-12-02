@@ -326,7 +326,7 @@ namespace IMS.Integration.Tests
             Assert.Equal(325055.10m, categories.Sum(c => c.Value));
             var ledger = await new GetStockLedgerQueryHandler(_context, Access)
                 .Handle(new GetStockLedgerQuery { StoreId = _mainId, ItemId = utp.Id, From = new DateTime(2020, 1, 1) }, default);
-            Assert.Equal((1220m, 1220m), (ledger.Items.Single().Quantity, ledger.Items.Single().LotBalanceAfter));
+            Assert.Equal((1220m, 1220m, 1220m), (ledger.Items.Single().Quantity, ledger.Items.Single().LotBalanceAfter, ledger.Items.Single().ItemBalanceAfter));
         }
 
         // ============= EXCEL IMPORT AND DEFAULTS =============
@@ -403,8 +403,9 @@ namespace IMS.Integration.Tests
         public async Task Defaults_AreSeededOnce_AndKeepChanges()
         {
             var first = await new DefaultsSeeder(_context).SeedAsync(null);
-            Assert.Equal((7, 4, 3, 10), (first.Roles.Count, first.Stores.Count, first.Approvals.Count, first.Users.Count));
+            Assert.Equal((7, 4, 2, 10), (first.Roles.Count, first.Stores.Count, first.Approvals.Count, first.Users.Count));
             Assert.Equal(10, first.Users.Select(u => u.Password).Distinct().Count());
+            Assert.Equal(["management", "operations"], await _context.ApprovalApprovers.Where(a => a.DocumentType == DocumentType.StockIssue).Select(a => a.User.Username).OrderBy(n => n).ToListAsync());
             var user = await _context.Users.AsNoTracking().SingleAsync(u => u.Username == "operations");
             Assert.True(BCrypt.Net.BCrypt.Verify(first.Users.Single(u => u.Username == "operations").Password, user.PasswordHash));
             Assert.Equal(4, await _context.UserStores.CountAsync(s => s.UserId == user.Id));

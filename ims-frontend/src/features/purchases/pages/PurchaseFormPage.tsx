@@ -1,13 +1,16 @@
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { Controller, useFieldArray, useForm } from 'react-hook-form'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Plus, Trash2 } from 'lucide-react'
+import { Eye, Plus, Trash2 } from 'lucide-react'
 import { APP_ROUTES as R } from '@/app/config/constants'
+import { useFilePreview } from '../components/FilePreview'
 import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { Card, CategoryBadge, Loaded, PageHeader } from '@/components/ui/display'
+import { FileDrop, FileIcon, MAX_FILES, PendingFiles, acceptFiles, fileSize } from '../components/Attachments'
 import { Field, Input, Picker, Select, Textarea } from '@/components/ui/form'
 import { useAction, useGet, useLookups, type Lookups } from '@/hooks/useApi'
-import { api } from '@/shared/api/client'
+import { api, type ApiError } from '@/shared/api/client'
 import { fmtMoney, fmtQty, round3, today } from '@/shared/lib/utils'
 import type { Purchase } from '../types'
 
@@ -36,10 +39,14 @@ function PurchaseForm({ purchase, lookups }: { purchase?: Purchase; lookups: Loo
       : { supplierId: null, supplierInvoiceNo: '', purchaseDate: today(), remarks: '', items: [{ ...emptyLine }] },
   })
   const lines = useFieldArray({ control, name: 'items' })
+  const [files, setFiles] = useState<File[]>([])
+  const { open, preview } = useFilePreview()
+  const attached = purchase?.documents ?? []
+  const room = MAX_FILES - attached.length - files.length
   const items = watch('items')
   const total = items.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0)
 
-  const save = useAction((v: PurchaseForm) => {
+  const save = useAction(async (v: PurchaseForm) => {
     const body = {
       ...v, version,
       items: v.items.map((l) => ({
@@ -47,7 +54,16 @@ function PurchaseForm({ purchase, lookups }: { purchase?: Purchase; lookups: Loo
         batchNo: l.batchNo || null, expiryDate: l.expiryDate || null, serialNumbers: splitSerials(l.serials),
       })),
     }
-    return purchase ? api.put(`/purchases/${purchase.id}`, body).then(() => purchase.id) : api.post<number>('/purchases', body)
+    const id = purchase ? await api.put(`/purchases/${purchase.id}`, body).then(() => purchase.id) : await api.post<number>('/purchases', body)
+    // The purchase is saved; a file that fails is reported and can be added again on the purchase page.
+    const failed: string[] = []
+    for (const f of files) {
+      const form = new FormData()
+      form.append('file', f)
+      await api.post(`/purchases/${id}/invoices`, form, { timeout: 120000 }).catch((e: ApiError) => failed.push(`${f.name}: ${e.message}`))
+    }
+    if (failed.length) toast.error(`The purchase is saved, but ${failed.length} ${failed.length === 1 ? 'file was' : 'files were'} not attached. ${failed.join(' ')}`, { duration: 15000 })
+    return id
   }, { success: 'Purchase saved', onDone: (id) => navigate(`${R.PURCHASES}/${id}`) })
 
   return (
@@ -126,6 +142,23 @@ function PurchaseForm({ purchase, lookups }: { purchase?: Purchase; lookups: Loo
           <span className="text-muted">{lines.fields.length} {lines.fields.length === 1 ? 'line' : 'lines'}</span>
           <span className="text-lg font-bold text-ink">৳ {fmtMoney(total)}</span>
         </div>
+      </Card>
+
+      <Card className="mt-5" title="Attachments" actions={<span className="text-[13px] text-muted">{attached.length + files.length} of {MAX_FILES}</span>}>
+        {attached.length > 0 && (
+          <ul className="mb-3 space-y-2">
+            {attached.map((d) => (
+              <li key={d.id} className="flex items-center gap-3 rounded-lg bg-canvas px-3 py-2">
+                <FileIcon name={d.fileName} />
+                <span className="min-w-0 flex-1"><button type="button" className="block max-w-full truncate text-left font-medium text-ink hover:text-brand hover:underline" onClick={() => open({ name: d.fileName, url: `/purchases/${purchase!.id}/invoices/${d.id}` })}>{d.fileName}</button><span className="text-xs text-muted">{fileSize(d.size)}, already attached</span></span>
+                <IconButton label={`View ${d.fileName}`} onClick={() => open({ name: d.fileName, url: `/purchases/${purchase!.id}/invoices/${d.id}` })}><Eye className="size-4" /></IconButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <FileDrop disabled={room <= 0 || save.isPending} onFiles={(chosen) => setFiles([...files, ...acceptFiles(chosen, room)])} />
+        <PendingFiles files={files} onView={(f) => open({ name: f.name, file: f })} onRemove={(i) => setFiles(files.filter((_, n) => n !== i))} />
+        {preview}
       </Card>
     </form>
   )

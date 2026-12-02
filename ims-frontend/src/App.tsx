@@ -22,7 +22,8 @@ export function App() {
       <BrowserRouter>
         <TopProgress />
         <AppRoutes />
-        <Toaster offset={{ top: 76 }} mobileOffset={{ top: 76 }} position="top-right" richColors />
+        {/* Top middle: over the empty middle of the header bar, away from the page and panel buttons. */}
+        <Toaster position="top-center" offset={{ top: 10 }} mobileOffset={{ top: 10 }} richColors />
       </BrowserRouter>
     </QueryClientProvider>
   )

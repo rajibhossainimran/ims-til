@@ -205,8 +205,8 @@ Work can start on the defaults; those marked * are costly to change later.
 | 12 | Meaning of "P" and "A" on the sheet? | **Decided:** item category Passive / Active; a third is Admin. Only Active needs distribution approval |
 | 13 | Is site stock used up on arrival? | **Decided:** Main Store → sub-store stock → consumed |
 | 13a | Number of stores? | **Decided:** one Main Store, sub-stores created dynamically |
-| 14 | Where does the Active rule apply? | **Decided:** both Main Store → site and site → user/department |
-| 15 | Who approves Active vouchers? | **Decided:** dynamic, configured by role |
+| 14 | Where does the Active rule apply? | **Decided:** only stock issues (Main Store to sub-store). Distributions need no approval |
+| 15 | Who approves Active items? | **Decided:** line by line. The admin keeps a list of approver users; the issuer picks one per voucher. At dispatch Passive and Admin lines leave, Active lines stay reserved (StockCondition.Reserved) until that person approves (they leave at once) or rejects (back to stock) |
 | 17 | Which lot goes out first? | **Decided:** the person issuing selects the lot, no automatic FIFO |
 | 18 | UTP 1 Box = 305 Mtr? | **Decided:** not set |
 | 19 | Submit without invoice PDF? | **Decided:** allowed |

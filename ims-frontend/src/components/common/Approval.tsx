@@ -33,12 +33,12 @@ export function ApprovalSteps({ steps }: { steps: ApprovalStep[] }) {
 }
 
 /** Approve, return and reject. Shown only when the document is in this user's pending list. */
-export function DecisionBar({ baseUrl, id, version }: { baseUrl: string; id: number; version: number }) {
+export function DecisionBar({ baseUrl, id, version, onDone }: { baseUrl: string; id: number; version: number; onDone?: () => void }) {
   const pending = useGet<{ id: number }[]>(`${baseUrl}/pending-approval`)
   const [action, setAction] = useState<'approve' | 'return' | 'reject' | null>(null)
   const decide = useAction(
     (remarks: string) => api.post(`${baseUrl}/${id}/${action}`, { version, remarks }),
-    { success: 'Decision saved', onDone: () => setAction(null) },
+    { success: 'Decision saved', onDone: () => { setAction(null); onDone?.() } },
   )
   if (!pending.data?.some((p) => p.id === id)) return null
   return (

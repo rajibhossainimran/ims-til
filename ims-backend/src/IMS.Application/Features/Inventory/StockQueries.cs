@@ -106,7 +106,7 @@ namespace IMS.Application.Features.Inventory
                         .Select(b => b.Lot.ItemId).Distinct().Count(),
                     Value = _context.StockBalances
                         .Where(b => b.StoreId == request.StoreId && b.Lot.Item.CategoryId == c.Id
-                            && b.Condition == StockCondition.Good)
+                            && b.Condition != StockCondition.Damaged) // reserved stock is still here
                         .Sum(b => b.Quantity * b.Lot.UnitCost)
                 })
                 .ToListAsync(cancellationToken);
@@ -250,6 +250,12 @@ namespace IMS.Application.Features.Inventory
                     MovementType = e.MovementType,
                     Quantity = e.Quantity,
                     LotBalanceAfter = e.BalanceAfter,
+                    // Like a bank statement: the whole item in this store, all batches, after this entry.
+                    // Each condition is its own account, so a damaged entry shows the damaged stock.
+                    ItemBalanceAfter = _context.StockLedger
+                        .Where(o => o.StoreId == e.StoreId && o.Lot.ItemId == e.Lot.ItemId && o.Condition == e.Condition
+                            && (o.PostedAt < e.PostedAt || (o.PostedAt == e.PostedAt && o.Id <= e.Id)))
+                        .Sum(o => o.Quantity),
                     DocumentNo = e.DocumentNo,
                     PostedByName = _context.Users.Where(u => u.Id == e.PostedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
                     Remarks = e.Remarks
@@ -282,11 +288,14 @@ namespace IMS.Application.Features.Inventory
                     Available = context.StockBalances
                         .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Good)
                         .Sum(b => b.Quantity),
+                    Reserved = context.StockBalances
+                        .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Reserved)
+                        .Sum(b => b.Quantity),
                     Damaged = context.StockBalances
                         .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Damaged)
                         .Sum(b => b.Quantity),
                     Value = context.StockBalances
-                        .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Good)
+                        .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition != StockCondition.Damaged)
                         .Sum(b => b.Quantity * b.Lot.UnitCost),
                     IsLow = isMain && i.MinimumStock > 0 && context.StockBalances
                         .Where(b => b.StoreId == storeId && b.Lot.ItemId == i.Id && b.Condition == StockCondition.Good)

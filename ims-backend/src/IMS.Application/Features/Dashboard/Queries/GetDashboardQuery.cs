@@ -117,7 +117,7 @@ namespace IMS.Application.Features.Dashboard.Queries
                         StoreName = s.Name,
                         Type = s.Type,
                         ItemCount = _context.StockBalances.Where(b => b.StoreId == s.Id && b.Quantity > 0).Select(b => b.Lot.ItemId).Distinct().Count(),
-                        Value = _context.StockBalances.Where(b => b.StoreId == s.Id && b.Condition == StockCondition.Good).Sum(b => b.Quantity * b.Lot.UnitCost),
+                        Value = _context.StockBalances.Where(b => b.StoreId == s.Id && b.Condition != StockCondition.Damaged).Sum(b => b.Quantity * b.Lot.UnitCost),
                         DamagedValue = _context.StockBalances.Where(b => b.StoreId == s.Id && b.Condition == StockCondition.Damaged).Sum(b => b.Quantity * b.Lot.UnitCost)
                     })
                     .ToListAsync(cancellationToken)
@@ -135,7 +135,7 @@ namespace IMS.Application.Features.Dashboard.Queries
             {
                 dto.Pending.StockIssues = (await _mediator.Send(new GetMyPendingTransfersQuery { Type = DocumentType.StockIssue }, cancellationToken)).Count;
                 dto.InTransitValue = await _context.StockTransferItems
-                    .Where(i => i.Transfer.Type == DocumentType.StockIssue &&
+                    .Where(i => i.Transfer.Type == DocumentType.StockIssue && (i.Approval == LineApproval.NotRequired || i.Approval == LineApproval.Approved) &&
                         (i.Transfer.Status == TransferStatus.Dispatched || i.Transfer.Status == TransferStatus.PartiallyReceived))
                     .SumAsync(i => (i.Quantity - i.GoodQuantity - i.DamagedQuantity - i.ShortQuantity) * i.Lot.UnitCost, cancellationToken);
             }
@@ -150,7 +150,7 @@ namespace IMS.Application.Features.Dashboard.Queries
 
         private async Task AddMainStoreAsync(DashboardDto dto, CancellationToken cancellationToken)
         {
-            var main = _context.StockBalances.Where(b => b.Store.Type == StoreType.Main && b.Condition == StockCondition.Good);
+            var main = _context.StockBalances.Where(b => b.Store.Type == StoreType.Main && b.Condition != StockCondition.Damaged);
             dto.MainStoreCategories = await _context.Categories.AsNoTracking()
                 .OrderBy(c => c.Name)
                 .Select(c => new CategoryValueDto

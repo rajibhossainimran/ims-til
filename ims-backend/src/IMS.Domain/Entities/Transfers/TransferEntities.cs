@@ -29,6 +29,10 @@ namespace IMS.Domain.Entities.Transfers
         public Department? RecipientDepartment { get; set; }
 
         public TransferStatus Status { get; set; } = TransferStatus.Draft;
+
+        /// <summary>Stock issue only: the one person, chosen by the issuer, who approves the Active lines.</summary>
+        public long? ApproverId { get; set; }
+        public User? Approver { get; set; }
         public string? Remarks { get; set; }
         public int Round { get; set; }
         public long? SubmittedBy { get; set; }
@@ -48,6 +52,15 @@ namespace IMS.Domain.Entities.Transfers
 
         public bool IsEditable => Status is TransferStatus.Draft or TransferStatus.Returned;
         public bool IsReceivable => Status is TransferStatus.Dispatched or TransferStatus.PartiallyReceived;
+
+        /// <summary>After dispatch, a receipt or an approval decision: received when nothing is on the way or waiting.</summary>
+        public void RefreshDeliveryStatus()
+        {
+            if (Items.All(i => i.InTransit == 0 && i.Approval != LineApproval.Pending))
+                Status = TransferStatus.Received;
+            else
+                Status = Items.Any(i => i.GoodQuantity + i.DamagedQuantity + i.ShortQuantity > 0) ? TransferStatus.PartiallyReceived : TransferStatus.Dispatched;
+        }
     }
 
     /// <summary>A quantity of one lot, in base units. Dispatched = good + damaged + short + in transit.</summary>
@@ -65,8 +78,12 @@ namespace IMS.Domain.Entities.Transfers
         public decimal GoodQuantity { get; set; }
         public decimal DamagedQuantity { get; set; }
         public decimal ShortQuantity { get; set; }
+        public LineApproval Approval { get; set; }
 
-        public decimal InTransit => Quantity - GoodQuantity - DamagedQuantity - ShortQuantity;
+        /// <summary>Has left the sending store: not waiting for approval and not rejected.</summary>
+        public bool IsReleased => Approval is LineApproval.NotRequired or LineApproval.Approved;
+
+        public decimal InTransit => IsReleased ? Quantity - GoodQuantity - DamagedQuantity - ShortQuantity : 0;
         public ICollection<ReceiptItem> Receipts { get; set; } = new List<ReceiptItem>();
     }
 

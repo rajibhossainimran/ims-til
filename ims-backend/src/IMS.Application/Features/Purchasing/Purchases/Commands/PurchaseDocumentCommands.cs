@@ -7,6 +7,26 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IMS.Application.Features.Purchasing.Purchases.Commands
 {
+    /// <summary>Invoices and their photos. The content decides the type, not the name or the type the browser sends.</summary>
+    public static class AttachmentFormat
+    {
+        public static string? ExtensionOf(ReadOnlySpan<byte> content) =>
+            content.StartsWith("%PDF-"u8) ? ".pdf"
+            : content.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? ".jpg"
+            : content.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) ? ".png"
+            : content.Length > 12 && content.StartsWith("RIFF"u8) && content[8..].StartsWith("WEBP"u8) ? ".webp"
+            : null;
+
+        public static string ContentTypeOf(string storedName) => Path.GetExtension(storedName) switch
+        {
+            ".pdf" => "application/pdf",
+            ".jpg" => "image/jpeg",
+            ".png" => "image/png",
+            ".webp" => "image/webp",
+            _ => "application/octet-stream"
+        };
+    }
+
     // ============= UPLOAD INVOICE =============
     public class UploadPurchaseInvoiceCommand : IRequest<long>
     {
@@ -25,7 +45,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
             RuleFor(x => x.Content).Must(c => c.Length <= UploadPurchaseInvoiceCommand.MaxBytes)
                 .WithMessage("The file is larger than 10 MB.");
             // The content decides, not the extension or the content type sent by the client.
-            RuleFor(x => x.Content).Must(c => c.AsSpan().StartsWith("%PDF-"u8)).WithMessage("Only PDF files are allowed.");
+            RuleFor(x => x.Content).Must(c => AttachmentFormat.ExtensionOf(c) != null).WithMessage("Only PDF, JPG, PNG and WebP files are allowed.");
         }
     }
 
@@ -47,9 +67,9 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
         {
             var purchase = await PurchaseLoader.GetEditableAsync(_context, request.PurchaseId, cancellationToken);
             if (purchase.Documents.Count >= 10)
-                throw new BadRequestException("At most 10 files are allowed.");
+                throw new BadRequestException("At most 10 files can be attached.");
 
-            var storedName = await _storage.SaveAsync(request.Content, ".pdf", cancellationToken);
+            var storedName = await _storage.SaveAsync(request.Content, AttachmentFormat.ExtensionOf(request.Content)!, cancellationToken);
             var document = new PurchaseDocument
             {
                 Purchase = purchase,

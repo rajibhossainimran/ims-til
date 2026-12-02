@@ -6,7 +6,7 @@ import { PrintButton, PrintHeader } from '@/components/common/Print'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Badge, Card, Empty, Loaded, PageHeader, Pagination, Table } from '@/components/ui/display'
-import { Checkbox, Input, SearchInput, Select } from '@/components/ui/form'
+import { Checkbox, Input, Picker, SearchInput, Select } from '@/components/ui/form'
 import { useAction, useDebounced, useGet, useLookups } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
@@ -16,7 +16,7 @@ import type { Paged } from '@/shared/types'
 
 interface StockItem {
   itemId: number; sku: string; itemName: string; categoryName: string; unitName: string
-  available: number; damaged: number; value: number; minimumStock: number; isLow: boolean
+  available: number; damaged: number; reserved: number; value: number; minimumStock: number; isLow: boolean
 }
 interface Lot {
   lotId: number; lotNo: string; source: string; purchaseId: number | null; purchaseReferenceNo: string | null; supplierName: string | null
@@ -24,7 +24,7 @@ interface Lot {
 }
 interface LedgerRow {
   id: number; postedAt: string; sku: string; itemName: string; lotNo: string; condition: string; movementType: string
-  quantity: number; lotBalanceAfter: number; documentNo: string; postedByName: string | null; remarks: string | null
+  quantity: number; lotBalanceAfter: number; itemBalanceAfter: number; documentNo: string; postedByName: string | null; remarks: string | null
 }
 
 /** Stores the user may open. */
@@ -120,7 +120,7 @@ function StoreStock({ storeId, storeName, isMain }: { storeId: number; storeName
           <Table rows={data.items} rowKey={(r) => r.itemId} empty={<Empty title="No stock found" />} columns={[
             { header: 'Item', cell: (r) => <><span className="font-semibold text-ink">{r.itemName}</span><span className="block text-xs text-muted">{r.sku}</span></> },
             { header: 'Category', cell: (r) => <Badge>{r.categoryName}</Badge> },
-            { header: 'Available', num: true, cell: (r) => <><b className={r.isLow ? 'text-damaged' : 'text-good'}>{fmtQty(r.available)}</b> {r.unitName}{r.isLow && <span className="block text-xs text-damaged">Low, minimum {fmtQty(r.minimumStock)}</span>}</> },
+            { header: 'Available', num: true, cell: (r) => <><b className={r.isLow ? 'text-damaged' : 'text-good'}>{fmtQty(r.available)}</b> {r.unitName}{r.isLow && <span className="block text-xs text-damaged">Low, minimum {fmtQty(r.minimumStock)}</span>}{r.reserved > 0 && <span className="block text-xs text-transit">+ {fmtQty(r.reserved)} reserved for approval</span>}</> },
             { header: 'Damaged', num: true, cell: (r) => (r.damaged > 0 ? <span className="font-semibold text-damaged">{fmtQty(r.damaged)}</span> : '-') },
             { header: 'Value (৳)', num: true, cell: (r) => fmtMoney(r.value) },
             { header: '', className: 'no-print w-px', cell: (r) => <Button size="sm" variant="outline" icon={<Info className="size-3.5" />} onClick={() => setDetail(r)}>Details</Button> },
@@ -138,7 +138,7 @@ function ItemDetail({ storeId, storeName, item, onClose }: { storeId: number; st
   const [includeEmpty, setIncludeEmpty] = useState(false)
   const query = useGet<{ item: StockItem; currentPurchase: Lot[]; previousPurchases: Lot[] }>(`/stores/${storeId}/stock/items/${item.itemId}`, { includeEmpty })
   return (
-    <Dialog open onClose={onClose} side title={item.itemName} description={`${item.sku}, ${storeName}`}>
+    <Dialog open wide dismissable onClose={onClose} title={item.itemName} description={`${item.sku}, ${storeName}`}>
       <Loaded query={query}>{(d) => (
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line max-sm:*:last:col-span-2 sm:grid-cols-3">
@@ -183,7 +183,7 @@ function Lots({ title, lots, unit }: { title: string; lots: Lot[]; unit: string 
   )
 }
 
-const movementTypes = ['Opening', 'PurchaseIn', 'IssueOut', 'DistributionOut', 'ReceiptIn', 'DamagedIn', 'ShortageReturned', 'ShortageDelivered', 'DamageRepaired', 'DamageWrittenOff']
+const movementTypes = ['Opening', 'PurchaseIn', 'IssueOut', 'DistributionOut', 'ReceiptIn', 'DamagedIn', 'ShortageReturned', 'ShortageDelivered', 'DamageRepaired', 'DamageWrittenOff', 'ReturnIn', 'ReturnOut']
 
 export function LedgerPage() {
   const [params, setParams] = useSearchParams()
@@ -211,20 +211,21 @@ export function LedgerPage() {
     await exportExcel('stock-ledger', [
       { header: 'Time', value: (r) => fmtDateTime(r.postedAt), width: 20 }, { header: 'SKU', value: (r) => r.sku }, { header: 'Item', value: (r) => r.itemName, width: 30 },
       { header: 'Batch', value: (r) => r.lotNo, width: 24 }, { header: 'Movement', value: (r) => humanize(r.movementType) }, { header: 'Condition', value: (r) => r.condition },
-      { header: 'Quantity', value: (r) => r.quantity }, { header: 'Batch balance', value: (r) => r.lotBalanceAfter }, { header: 'Document', value: (r) => r.documentNo, width: 20 },
+      { header: 'Quantity', value: (r) => r.quantity }, { header: 'Stock balance', value: (r) => r.itemBalanceAfter }, { header: 'Batch balance', value: (r) => r.lotBalanceAfter }, { header: 'Document', value: (r) => r.documentNo, width: 20 },
       { header: 'By', value: (r) => r.postedByName }, { header: 'Remarks', value: (r) => r.remarks, width: 30 },
     ], rows)
   })
 
   return (
     <>
-      <PageHeader title="Stock ledger" description="Every movement in a store. Entries cannot be changed or deleted."
+      <PageHeader title="Stock ledger" description="Every movement in a store, newest first. Stock balance is the item's total in the store after each entry, all batches together. Entries cannot be changed or deleted."
         actions={<><PrintButton /><Button variant="outline" icon={<FileSpreadsheet className="size-4" />} disabled={!storeId} loading={exportAll.isPending} onClick={() => exportAll.mutate(undefined)}>Excel</Button></>} />
       <PrintHeader title="Stock ledger" subtitle={storeName} />
       <Card flush title={
         <div className="filters no-print flex flex-wrap gap-2 font-normal">
           <Select aria-label="Store" className="filter-wide w-44" value={storeId ?? ''} onChange={(e) => set('store', e.target.value)}>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
-          <Select aria-label="Item" className="filter-wide w-56" value={itemId} onChange={(e) => set('item', e.target.value)}><option value="">All items</option>{items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</Select>
+          <div className="filter-wide w-64 text-sm"><Picker label="Item" placeholder="All items" clearable value={itemId ? Number(itemId) : null} onChange={(v) => set('item', v ? String(v) : '')}
+            options={items.map((i) => ({ value: i.id, label: i.name, hint: i.sku }))} /></div>
           <Select aria-label="Movement" className="filter-wide w-44" value={movementType} onChange={(e) => { setMovementType(e.target.value); setPage(1) }}><option value="">All movements</option>{movementTypes.map((m) => <option key={m} value={m}>{humanize(m)}</option>)}</Select>
           <Input aria-label="From date" type="date" className="w-40" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1) }} />
           <Input aria-label="To date" type="date" className="w-40" value={to} onChange={(e) => { setTo(e.target.value); setPage(1) }} />
@@ -236,7 +237,8 @@ export function LedgerPage() {
             { header: 'Movement', cell: (r) => <><Badge tone={r.condition === 'Damaged' ? 'damaged' : r.quantity > 0 ? 'good' : 'transit'}>{humanize(r.movementType)}</Badge>{r.remarks && <span className="mt-0.5 block max-w-56 text-xs text-muted">{r.remarks}</span>}</> },
             { header: 'Document', cell: (r) => r.documentNo },
             { header: 'Quantity', num: true, cell: (r) => <b className={r.quantity > 0 ? 'text-good' : 'text-damaged'}>{r.quantity > 0 ? '+' : '-'}{fmtQty(Math.abs(r.quantity))}</b> },
-            { header: 'Batch balance', num: true, cell: (r) => fmtQty(r.lotBalanceAfter) },
+            { header: 'Stock balance', num: true, cell: (r) => <><b className="text-ink">{fmtQty(r.itemBalanceAfter)}</b>{r.condition !== 'Good' && <span className="block text-xs text-muted">{r.condition.toLowerCase()}</span>}</> },
+            { header: 'Batch balance', num: true, cell: (r) => <span className="text-muted">{fmtQty(r.lotBalanceAfter)}</span> },
             { header: 'By', cell: (r) => r.postedByName ?? '-' },
           ]} />
           <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage} />

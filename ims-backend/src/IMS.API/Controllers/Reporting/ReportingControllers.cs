@@ -21,8 +21,8 @@ namespace IMS.API.Controllers.Reporting
             Ok(new { success = true, data = await _mediator.Send(new GetNotificationsQuery()) });
 
         [HttpGet("dashboard")]
-        public async Task<IActionResult> GetDashboard() =>
-            Ok(new { success = true, data = await _mediator.Send(new GetDashboardQuery()) });
+        public async Task<IActionResult> GetDashboard([FromQuery] string? period) =>
+            Ok(new { success = true, data = await _mediator.Send(new GetDashboardQuery { Period = period }) });
 
         [HttpGet("reports/monthly-stock")]
         public async Task<IActionResult> GetMonthlyStock([FromQuery] GetMonthlyStockReportQuery query) =>

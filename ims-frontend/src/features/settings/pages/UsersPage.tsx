@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
-import { KeyRound, Pencil, Plus } from 'lucide-react'
+import { KeyRound, Mail, Pencil, Phone, Plus } from 'lucide-react'
 import { PhotoEditor, ZoomAvatar } from '@/components/common/UserPhoto'
+import { viewColumn } from '@/components/common/ViewColumn'
 import { Button, IconButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { Badge, Card, Empty, Loaded, PageHeader, Pagination, Table } from '@/components/ui/display'
+import { Badge, Card, Empty, Facts, Loaded, PageHeader, Pagination, Table } from '@/components/ui/display'
 import { Checkbox, Field, Input, MultiPicker, SearchInput, Select } from '@/components/ui/form'
 import { useAction, useDebounced, useGet, useLookups } from '@/hooks/useApi'
+import { usePageSize } from '@/hooks/usePageSize'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
 import { cn, fmtAgo, fmtDateTime, humanize } from '@/shared/lib/utils'
@@ -36,7 +38,11 @@ export function UsersPage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [onlineOnly, setOnlineOnly] = useState(false)
-  const query = useGet<Paged<User>>('/users', { search: useDebounced(search), onlineOnly: onlineOnly || null, pageNumber: page }, REFRESH)
+  const [pageSize, setPageSize] = usePageSize('users')
+  const [storeId, setStoreId] = useState('')
+  const { stores } = useLookups()
+  const [viewing, setViewing] = useState<User | null>(null)
+  const query = useGet<Paged<User>>('/users', { search: useDebounced(search), onlineOnly: onlineOnly || null, storeId, pageNumber: page, pageSize }, REFRESH)
   const online = useGet<Paged<User>>('/users', { onlineOnly: true, pageSize: 1 }, REFRESH).data?.totalCount
   const [editing, setEditing] = useState<User | 'new' | null>(null)
   const [resetting, setResetting] = useState<User | null>(null)
@@ -45,7 +51,13 @@ export function UsersPage() {
     <>
       <PageHeader title="Users" description="A user's roles decide what they can do, and the assigned stores decide where."
         actions={can('USER_MANAGEMENT', 'CREATE') && <Button icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>New user</Button>} />
-      <Card flush title={<SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1) }} />}
+      <Card flush title={
+        <div className="filters flex flex-wrap gap-2 font-normal">
+          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1) }} />
+          <Select aria-label="Store" className="w-48" value={storeId} onChange={(e) => { setStoreId(e.target.value); setPage(1) }}>
+            <option value="">All stores</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </Select>
+        </div>}
         actions={
           <button type="button" aria-pressed={onlineOnly} onClick={() => { setOnlineOnly(!onlineOnly); setPage(1) }}
             className={cn('flex h-10 items-center gap-2 rounded-full border px-4 font-semibold', onlineOnly ? 'border-good bg-good-soft text-good' : 'border-line bg-white text-ink hover:border-good')}>
@@ -53,25 +65,66 @@ export function UsersPage() {
           </button>
         }>
         <Loaded query={query}>{(data) => <>
-          <Table rows={data.items} rowKey={(r) => r.id} empty={<Empty title={onlineOnly ? 'No user is online' : 'No users found'} />} columns={[
+          <Table rows={data.items} rowKey={(r) => r.id} empty={<Empty title={onlineOnly ? 'No user is online' : storeId ? 'No user is assigned to this store' : 'No users found'} />} columns={[
+            { header: 'SL', num: true, className: 'w-px', cell: (r) => <span className="text-muted">{(page - 1) * pageSize + data.items.indexOf(r) + 1}</span> },
             { header: 'User', cell: (r) => <div className="flex items-center gap-3"><ZoomAvatar user={r} /><div className="min-w-0"><span className="font-semibold text-ink">{r.fullName ?? r.username}</span><span className="block text-xs text-muted">{r.username}{r.email && `, ${r.email}`}</span></div></div> },
             { header: 'Online status', cell: (r) => <OnlineStatus user={r} /> },
             { header: 'Department', cell: (r) => r.departmentName ?? '-' },
             { header: 'Roles', cell: (r) => <div className="flex flex-wrap gap-1">{r.roles.map((x) => <Badge key={x.id} tone="brand">{humanize(x.name)}</Badge>)}</div> },
             { header: 'Stores', cell: (r) => r.stores.map((s) => s.name).join(', ') || '-' },
-            { header: 'Last sign in', cell: (r) => fmtDateTime(r.lastLoginAt) },
             { header: 'Account', cell: (r) => <Badge tone={r.isActive ? 'neutral' : 'damaged'}>{r.isActive ? 'Enabled' : 'Disabled'}</Badge> },
-            { header: '', className: 'w-px whitespace-nowrap', cell: (r) => can('USER_MANAGEMENT', 'UPDATE') && <>
-              <IconButton label={`Edit ${r.username}`} onClick={() => setEditing(r)}><Pencil className="size-4" /></IconButton>
-              <IconButton label={`Reset password of ${r.username}`} onClick={() => setResetting(r)}><KeyRound className="size-4" /></IconButton>
-            </> },
+            { header: '', className: 'no-print w-px whitespace-nowrap', cell: (r) => <span className="flex items-center justify-end gap-0.5">
+              {viewColumn<User>(setViewing).cell(r)}
+              {can('USER_MANAGEMENT', 'UPDATE') && <>
+                <IconButton label={`Edit ${r.username}`} onClick={() => setEditing(r)}><Pencil className="size-4" /></IconButton>
+                <IconButton label={`Reset password of ${r.username}`} onClick={() => setResetting(r)}><KeyRound className="size-4" /></IconButton>
+              </>}
+            </span> },
           ]} />
-          <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage} />
+          <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage}
+            pageSize={pageSize} onPageSize={(n) => { setPageSize(n); setPage(1) }} />
         </>}</Loaded>
       </Card>
       {editing && <UserDialog user={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {viewing && <ProfileDialog user={viewing} canEdit={can('USER_MANAGEMENT', 'UPDATE')} onClose={() => setViewing(null)}
+        onEdit={() => { setEditing(viewing); setViewing(null) }} onReset={() => { setResetting(viewing); setViewing(null) }} />}
       {resetting && <ResetDialog user={resetting} onClose={() => setResetting(null)} />}
     </>
+  )
+}
+
+/** Everything about one user, read only, with the photo large enough to recognise them. */
+function ProfileDialog({ user, canEdit, onClose, onEdit, onReset }: { user: User; canEdit: boolean; onClose: () => void; onEdit: () => void; onReset: () => void }) {
+  return (
+    <Dialog open wide dismissable onClose={onClose} title={user.fullName ?? user.username}
+      footer={canEdit && <div className="flex flex-wrap justify-end gap-2 max-sm:w-full max-sm:*:flex-1">
+        <Button variant="outline" icon={<KeyRound className="size-4" />} onClick={onReset}>Reset password</Button>
+        <Button icon={<Pencil className="size-4" />} onClick={onEdit}>Edit</Button>
+      </div>}>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-5">
+          <ZoomAvatar user={user} size="lg" />
+          <div className="min-w-0 space-y-1.5">
+            <p className="text-xl font-bold break-words text-ink">{user.fullName ?? user.username}</p>
+            <p className="text-muted">{user.username}</p>
+            <div className="flex flex-wrap gap-1">
+              {user.roles.map((x) => <Badge key={x.id} tone="brand">{humanize(x.name)}</Badge>)}
+              <Badge tone={user.isActive ? 'neutral' : 'damaged'}>{user.isActive ? 'Enabled' : 'Disabled'}</Badge>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          <span className="flex items-center gap-2"><Mail className="size-4 text-muted" />{user.email ?? <span className="text-muted">No email</span>}</span>
+          <span className="flex items-center gap-2"><Phone className="size-4 text-muted" />{user.mobile ?? <span className="text-muted">No mobile</span>}</span>
+        </div>
+        <Facts items={[
+          ['Online status', <OnlineStatus user={user} />],
+          ['Department', user.departmentName ?? '-'],
+          ['Stores', user.stores.map((s) => s.name).join(', ') || '-'],
+          ['Last sign in', fmtDateTime(user.lastLoginAt)],
+        ]} />
+      </div>
+    </Dialog>
   )
 }
 

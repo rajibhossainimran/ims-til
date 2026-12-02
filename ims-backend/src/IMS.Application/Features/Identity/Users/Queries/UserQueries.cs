@@ -15,6 +15,9 @@ namespace IMS.Application.Features.Identity.Users.Queries
         public string? Search { get; set; }
         public bool? IsActive { get; set; }
         public bool OnlineOnly { get; set; }
+
+        /// <summary>Users assigned to this store.</summary>
+        public long? StoreId { get; set; }
         public int PageNumber { get; set; } = 1;
         public int PageSize { get; set; } = 20;
     }
@@ -42,6 +45,8 @@ namespace IMS.Application.Features.Identity.Users.Queries
             var query = _context.Users.AsNoTracking();
             if (request.IsActive != null)
                 query = query.Where(u => u.IsActive == request.IsActive);
+            if (request.StoreId != null)
+                query = query.Where(u => u.UserStores.Any(s => s.StoreId == request.StoreId));
             if (request.OnlineOnly)
                 query = query.Where(UserProjection.IsOnline(UserProjection.OnlineSince));
             if (!string.IsNullOrWhiteSpace(request.Search))

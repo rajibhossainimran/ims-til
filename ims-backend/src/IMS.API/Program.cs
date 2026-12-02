@@ -93,6 +93,12 @@ if (args.Contains("--migrate-database", StringComparer.OrdinalIgnoreCase))
     var initialiser = scope.ServiceProvider.GetRequiredService<ApplicationDbContextInitialiser>();
     await initialiser.MigrateDatabaseAsync();
     await initialiser.SeedAsync();
+    // Technicians from the sheet kept with the code; existing users are left as they are.
+    var sheet = app.Configuration["SeedTechnicians:File"]
+        ?? Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "..", "docs", "data", "technicians.xlsx"));
+    if (File.Exists(sheet))
+        PrintTechnicians(await scope.ServiceProvider.GetRequiredService<TechnicianSeeder>()
+            .SeedAsync(await File.ReadAllBytesAsync(sheet), app.Configuration["SeedTechnicians:Password"]));
     return;
 }
 
@@ -105,6 +111,18 @@ if (args.Contains("--seed-defaults", StringComparer.OrdinalIgnoreCase))
     Console.WriteLine(seeded.Users.Count == 0 ? "No users added." : "New users. Note the passwords now, they are not shown again:");
     foreach (var (username, role, password) in seeded.Users)
         Console.WriteLine($"  {username,-12} {password,-14} {role}");
+    return;
+}
+
+var technicianIndex = Array.IndexOf(args, "--seed-technicians");
+if (technicianIndex >= 0)
+{
+    var path = args.ElementAtOrDefault(technicianIndex + 1)
+        ?? throw new ArgumentException("Usage: --seed-technicians <file.xlsx>");
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<ApplicationDbContextInitialiser>().SeedAsync();
+    PrintTechnicians(await scope.ServiceProvider.GetRequiredService<TechnicianSeeder>()
+        .SeedAsync(await File.ReadAllBytesAsync(path), app.Configuration["SeedTechnicians:Password"]));
     return;
 }
 
@@ -182,3 +200,12 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+static void PrintTechnicians(TechnicianSeeder.Result seeded)
+{
+    Console.WriteLine($"Technicians: role {(seeded.RoleAdded ? "added" : "already there")}, users added: {seeded.Users.Count}, already there: {seeded.Existing.Count}, store assignments added: {seeded.StoresAssigned}");
+    foreach (var note in seeded.Notes)
+        Console.WriteLine("  " + note);
+    foreach (var (username, fullName, password) in seeded.Users)
+        Console.WriteLine($"  {username,-10} {password,-14} {fullName}");
+}

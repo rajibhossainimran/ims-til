@@ -28,6 +28,7 @@ namespace IMS.Infrastructure
             services.AddScoped<IApplicationDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>());
             services.AddScoped<ApplicationDbContextInitialiser>();
             services.AddScoped<DefaultsSeeder>();
+            services.AddScoped<TechnicianSeeder>();
             services.AddScoped<ItemCsvImporter>();
             services.AddScoped<OpeningStockImporter>();
             services.AddScoped<IPermissionService, PermissionService>();

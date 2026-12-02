@@ -13,6 +13,8 @@ namespace IMS.Application.Features.Dashboard.Queries
     /// <summary>Every section is limited to what the user may see; a section without permission is null.</summary>
     public class GetDashboardQuery : IRequest<DashboardDto>
     {
+        /// <summary>For the activity figures: today, 7d, month, 90d or all (the default).</summary>
+        public string? Period { get; set; }
     }
 
     public class DashboardDto
@@ -27,6 +29,7 @@ namespace IMS.Application.Features.Dashboard.Queries
         public PendingDto Pending { get; set; } = new();
         public decimal? InTransitValue { get; set; }
         public int? OpenShortages { get; set; }
+        public ActivityDto Activity { get; set; } = new();
     }
 
     public class StoreStockDto
@@ -145,6 +148,8 @@ namespace IMS.Application.Features.Dashboard.Queries
                 dto.Pending.Receipts = (await _mediator.Send(new GetIncomingTransfersQuery { PageSize = 1 }, cancellationToken)).TotalCount;
             if (Has(PermissionModules.Shortage))
                 dto.OpenShortages = (await _mediator.Send(new GetShortagesQuery { PageSize = 1 }, cancellationToken)).TotalCount;
+            dto.Activity = await DashboardActivity.BuildAsync(_context, _access, _permissions, (m, a) => Has(m, a),
+                dto.Stores.Select(s => s.StoreId).ToList(), request.Period, cancellationToken);
             return dto;
         }
 

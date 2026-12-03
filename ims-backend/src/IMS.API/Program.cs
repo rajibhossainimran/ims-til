@@ -94,8 +94,10 @@ if (args.Contains("--migrate-database", StringComparer.OrdinalIgnoreCase))
     await initialiser.MigrateDatabaseAsync();
     await initialiser.SeedAsync();
     // Technicians from the sheet kept with the code; existing users are left as they are.
+    // Next to the published application (seed folder), or in the source tree.
     var sheet = app.Configuration["SeedTechnicians:File"]
-        ?? Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "..", "docs", "data", "technicians.xlsx"));
+        ?? new[] { Path.Combine("seed", "technicians.xlsx"), Path.Combine("..", "..", "docs", "data", "technicians.xlsx") }
+            .Select(p => Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, p))).FirstOrDefault(File.Exists) ?? "";
     if (File.Exists(sheet))
         PrintTechnicians(await scope.ServiceProvider.GetRequiredService<TechnicianSeeder>()
             .SeedAsync(await File.ReadAllBytesAsync(sheet), app.Configuration["SeedTechnicians:Password"]));
@@ -193,11 +195,31 @@ else
     app.UseHttpsRedirection();
 }
 
+// A deployment can serve the built web application from wwwroot, so one site holds both and needs no CORS.
+var webApp = File.Exists(Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "index.html"));
+// Built files have the content hash in their names; index.html must be fetched again after every deployment.
+var webFiles = new StaticFileOptions
+{
+    OnPrepareResponse = c => c.Context.Response.Headers.CacheControl =
+        c.File.Name == "index.html" ? "no-cache" : c.Context.Request.Path.StartsWithSegments("/assets") ? "public, max-age=31536000, immutable" : "public, max-age=3600"
+};
+if (webApp)
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles(webFiles);
+}
+
 app.UseCors(CorsPolicy);
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+if (webApp)
+{
+    // Unknown API addresses stay 404; every other address is a page of the web application.
+    app.Map("/api/{**rest}", () => Results.NotFound());
+    app.MapFallbackToFile("index.html", webFiles);
+}
 
 app.Run();
 

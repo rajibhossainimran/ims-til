@@ -75,6 +75,9 @@ namespace IMS.Application.Features.Inventory
 
         /// <summary>The item in this store, all batches of the same condition, after this entry.</summary>
         public decimal ItemBalanceAfter { get; set; }
+
+        /// <summary>Where the stock came from (an entry in) or went to (an entry out): supplier, store, person or reason.</summary>
+        public string? Party { get; set; }
         public string DocumentNo { get; set; } = string.Empty;
         public string? PostedByName { get; set; }
         public string? Remarks { get; set; }

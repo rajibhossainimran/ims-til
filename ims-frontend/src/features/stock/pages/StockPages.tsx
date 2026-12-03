@@ -24,7 +24,7 @@ interface Lot {
 }
 interface LedgerRow {
   id: number; postedAt: string; sku: string; itemName: string; lotNo: string; condition: string; movementType: string
-  quantity: number; lotBalanceAfter: number; itemBalanceAfter: number; documentNo: string; postedByName: string | null; remarks: string | null
+  quantity: number; lotBalanceAfter: number; itemBalanceAfter: number; party: string | null; documentNo: string; postedByName: string | null; remarks: string | null
 }
 
 /** Stores the user may open. */
@@ -183,6 +183,11 @@ function Lots({ title, lots, unit }: { title: string; lots: Lot[]; unit: string 
   )
 }
 
+/** "From Supplier X" for stock coming in, "To Mirpur" for stock going out. */
+/** Each entry moves stock between this store and someone else: in from them, or out to them. */
+const otherSide = (r: LedgerRow) => r.party ?? (r.movementType === 'DamageWrittenOff' ? 'Written off' : r.movementType === 'DamageRepaired' ? 'Damaged stock' : null)
+const fromTo = (r: LedgerRow, store: string): [string | null, string | null] => (r.quantity > 0 ? [otherSide(r), store] : [store, otherSide(r)])
+
 const movementTypes = ['Opening', 'PurchaseIn', 'IssueOut', 'DistributionOut', 'ReceiptIn', 'DamagedIn', 'ShortageReturned', 'ShortageDelivered', 'DamageRepaired', 'DamageWrittenOff', 'ReturnIn', 'ReturnOut']
 
 export function LedgerPage() {
@@ -210,7 +215,7 @@ export function LedgerPage() {
     }
     await exportExcel('stock-ledger', [
       { header: 'Time', value: (r) => fmtDateTime(r.postedAt), width: 20 }, { header: 'SKU', value: (r) => r.sku }, { header: 'Item', value: (r) => r.itemName, width: 30 },
-      { header: 'Batch', value: (r) => r.lotNo, width: 24 }, { header: 'Movement', value: (r) => humanize(r.movementType) }, { header: 'Condition', value: (r) => r.condition },
+      { header: 'Batch', value: (r) => r.lotNo, width: 24 }, { header: 'Movement', value: (r) => humanize(r.movementType) }, { header: 'From', value: (r) => fromTo(r, storeName)[0], width: 26 }, { header: 'To', value: (r) => fromTo(r, storeName)[1], width: 26 }, { header: 'Condition', value: (r) => r.condition },
       { header: 'Quantity', value: (r) => r.quantity }, { header: 'Stock balance', value: (r) => r.itemBalanceAfter }, { header: 'Batch balance', value: (r) => r.lotBalanceAfter }, { header: 'Document', value: (r) => r.documentNo, width: 20 },
       { header: 'By', value: (r) => r.postedByName }, { header: 'Remarks', value: (r) => r.remarks, width: 30 },
     ], rows)
@@ -218,7 +223,7 @@ export function LedgerPage() {
 
   return (
     <>
-      <PageHeader title="Stock ledger" description="Every movement in a store, newest first. Stock balance is the item's total in the store after each entry, all batches together. Entries cannot be changed or deleted."
+      <PageHeader title="Stock ledger" description="Every movement in a store, newest first. From and To show where the stock came from and where it went. Stock balance is the item's total in the store after each entry, all batches together. Entries cannot be changed or deleted."
         actions={<><PrintButton /><Button variant="outline" icon={<FileSpreadsheet className="size-4" />} disabled={!storeId} loading={exportAll.isPending} onClick={() => exportAll.mutate(undefined)}>Excel</Button></>} />
       <PrintHeader title="Stock ledger" subtitle={storeName} />
       <Card flush title={
@@ -235,7 +240,9 @@ export function LedgerPage() {
             { header: 'Time', cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.postedAt)}</span> },
             { header: 'Item', cell: (r) => <><span className="font-semibold text-ink">{r.itemName}</span><span className="block text-xs text-muted">{r.lotNo}</span></> },
             { header: 'Movement', cell: (r) => <><Badge tone={r.condition === 'Damaged' ? 'damaged' : r.quantity > 0 ? 'good' : 'transit'}>{humanize(r.movementType)}</Badge>{r.remarks && <span className="mt-0.5 block max-w-56 text-xs text-muted">{r.remarks}</span>}</> },
-            { header: 'Document', cell: (r) => r.documentNo },
+            { header: 'From', cell: (r) => { const v = fromTo(r, storeName)[0]; return !v ? <span className="text-muted">-</span> : <span className={v === storeName ? 'text-muted' : 'font-semibold text-ink'}>{v}</span> } },
+            { header: 'To', cell: (r) => { const v = fromTo(r, storeName)[1]; return !v ? <span className="text-muted">-</span> : <span className={v === storeName ? 'text-muted' : 'font-semibold text-ink'}>{v}</span> } },
+            { header: 'Document', cell: (r) => <span className="whitespace-nowrap">{r.documentNo}</span> },
             { header: 'Quantity', num: true, cell: (r) => <b className={r.quantity > 0 ? 'text-good' : 'text-damaged'}>{r.quantity > 0 ? '+' : '-'}{fmtQty(Math.abs(r.quantity))}</b> },
             { header: 'Stock balance', num: true, cell: (r) => <><b className="text-ink">{fmtQty(r.itemBalanceAfter)}</b>{r.condition !== 'Good' && <span className="block text-xs text-muted">{r.condition.toLowerCase()}</span>}</> },
             { header: 'Batch balance', num: true, cell: (r) => <span className="text-muted">{fmtQty(r.lotBalanceAfter)}</span> },

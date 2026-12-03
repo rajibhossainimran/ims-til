@@ -256,6 +256,27 @@ namespace IMS.Application.Features.Inventory
                         .Where(o => o.StoreId == e.StoreId && o.Lot.ItemId == e.Lot.ItemId && o.Condition == e.Condition
                             && (o.PostedAt < e.PostedAt || (o.PostedAt == e.PostedAt && o.Id <= e.Id)))
                         .Sum(o => o.Quantity),
+                    Party =
+                        e.MovementType == StockMovementType.Opening ? "Opening stock"
+                        : e.MovementType == StockMovementType.PurchaseIn ? e.Lot.PurchaseItem!.Purchase.Supplier.Name
+                        : e.MovementType == StockMovementType.ReceiptIn || e.MovementType == StockMovementType.DamagedIn
+                            ? _context.ReceiptItems.Where(r => r.Id == e.SourceLineId).Select(r => r.TransferItem.Transfer.FromStore.Name).FirstOrDefault()
+                        : e.MovementType == StockMovementType.ShortageDelivered
+                            ? _context.ShortageResolutions.Where(r => r.Id == e.SourceLineId).Select(r => r.ReceiptItem.TransferItem.Transfer.FromStore.Name).FirstOrDefault()
+                        : e.MovementType == StockMovementType.ShortageReturned
+                            ? _context.ShortageResolutions.Where(r => r.Id == e.SourceLineId).Select(r => r.ReceiptItem.TransferItem.Transfer.ToStore!.Name).FirstOrDefault()
+                        : e.MovementType == StockMovementType.IssueOut || e.MovementType == StockMovementType.DistributionOut
+                            || e.MovementType == StockMovementType.Reserved || e.MovementType == StockMovementType.ReservationReleased
+                            ? _context.StockTransferItems.Where(i => i.Id == e.SourceLineId).Select(i => i.Transfer.ToStore != null ? i.Transfer.ToStore.Name
+                                : i.Transfer.RecipientUser != null ? i.Transfer.RecipientUser.FullName ?? i.Transfer.RecipientUser.Username
+                                : i.Transfer.RecipientDepartment!.Name).FirstOrDefault()
+                        : e.MovementType == StockMovementType.ReturnIn
+                            ? _context.StockReturnItems.Where(i => i.Id == e.SourceLineId).Select(i => i.Return.SourceStore != null ? i.Return.SourceStore.Name
+                                : i.Return.SourceUser != null ? i.Return.SourceUser.FullName ?? i.Return.SourceUser.Username
+                                : i.Return.SourceDepartment != null ? i.Return.SourceDepartment.Name : i.Return.SourceName).FirstOrDefault()
+                        : e.MovementType == StockMovementType.ReturnOut
+                            ? _context.StockReturnItems.Where(i => i.Id == e.SourceLineId).Select(i => i.Return.Store.Name).FirstOrDefault()
+                        : null,
                     DocumentNo = e.DocumentNo,
                     PostedByName = _context.Users.Where(u => u.Id == e.PostedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
                     Remarks = e.Remarks

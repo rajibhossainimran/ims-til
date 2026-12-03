@@ -83,7 +83,7 @@ export function AppShell() {
         <div className="ml-auto flex items-center gap-2"><NotificationBell /><UserMenu /></div>
       </header>
 
-      <main className={cn('mx-auto px-[max(16px,env(safe-area-inset-left))] py-5 max-sm:pb-28 sm:py-6 lg:px-8 print:max-w-none print:p-0', pathname === APP_ROUTES.DASHBOARD ? 'max-w-none' : 'max-w-[1400px]')}><Outlet /></main>
+      <main className={cn('mx-auto px-[max(16px,env(safe-area-inset-left))] py-5 max-sm:pb-28 sm:py-6 lg:px-8 print:max-w-none print:p-0', pathname === APP_ROUTES.DASHBOARD || pathname === APP_ROUTES.LEDGER ? 'max-w-none' : 'max-w-[1400px]')}><Outlet /></main>
     </div>
   )
 }

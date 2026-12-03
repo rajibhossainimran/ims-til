@@ -230,6 +230,14 @@ namespace IMS.Integration.Tests
             var lots = await _context.StockBalances.AsNoTracking().Include(b => b.Lot).OrderBy(b => b.Lot.UnitCost).ToListAsync();
             Assert.Equal([(10m, 100m), (5m, 104m)], lots.Select(b => (b.Quantity, b.Lot.UnitCost)));
             Assert.Equal(1520, lots.Sum(b => b.Quantity * b.Lot.UnitCost));
+
+            // The ledger says where the stock came from.
+            var supplier = await _context.Purchases.Where(p => p.Id == id).Select(p => p.Supplier.Name).SingleAsync();
+            _user.UserId = _adminId;
+            var ledger = await new GetStockLedgerQueryHandler(_context, Access)
+                .Handle(new GetStockLedgerQuery { StoreId = _mainId, MovementType = StockMovementType.PurchaseIn }, default);
+            Assert.Equal(2, ledger.Items.Count);
+            Assert.All(ledger.Items, e => Assert.Equal(supplier, e.Party));
         }
 
         [PostgresFact]

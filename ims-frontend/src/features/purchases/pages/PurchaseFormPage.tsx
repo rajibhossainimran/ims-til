@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Controller, useFieldArray, useForm } from 'react-hook-form'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Eye, Plus, Trash2 } from 'lucide-react'
 import { APP_ROUTES as R } from '@/app/config/constants'
 import { useFilePreview } from '../components/FilePreview'
@@ -15,30 +15,33 @@ import { fmtMoney, fmtQty, round3, today } from '@/shared/lib/utils'
 import type { Purchase } from '../types'
 
 interface Line { itemId: number | null; unitId: number | null; quantity: string; unitPrice: string; batchNo: string; expiryDate: string; serials: string }
-interface PurchaseForm { supplierId: number | null; supplierInvoiceNo: string; purchaseDate: string; remarks: string; items: Line[] }
+interface PurchaseForm { supplierId: number | null; projectStoreId: number | null; supplierInvoiceNo: string; purchaseDate: string; remarks: string; items: Line[] }
 
 const emptyLine: Line = { itemId: null, unitId: null, quantity: '', unitPrice: '', batchNo: '', expiryDate: '', serials: '' }
 const splitSerials = (text: string) => text.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
 
-export function PurchaseFormPage() {
+export function PurchaseFormPage({ project = false }: { project?: boolean }) {
   const { id } = useParams()
   const query = useGet<Purchase>(id ? `/purchases/${id}` : null)
   const lookups = useLookups()
-  if (!id) return <PurchaseForm lookups={lookups} />
-  return <Loaded query={query}>{(purchase) => <PurchaseForm key={purchase.id} purchase={purchase} lookups={lookups} />}</Loaded>
+  if (!id) return <PurchaseForm lookups={lookups} project={project} />
+  return <Loaded query={query}>{(purchase) => <PurchaseForm key={purchase.id} purchase={purchase} lookups={lookups} project={!!purchase.projectStoreId} />}</Loaded>
 }
 
-function PurchaseForm({ purchase, lookups }: { purchase?: Purchase; lookups: Lookups }) {
+function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; lookups: Lookups; project: boolean }) {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const base = project ? R.PROJECT_PURCHASES : R.PURCHASES
   // The version that was opened; a background refresh must not hide someone else's change.
   const [version] = useState(purchase?.version)
   const { register, control, handleSubmit, watch, setValue, formState: { errors } } = useForm<PurchaseForm>({
     defaultValues: purchase
-      ? { supplierId: purchase.supplierId, supplierInvoiceNo: purchase.supplierInvoiceNo ?? '', purchaseDate: purchase.purchaseDate, remarks: purchase.remarks ?? '',
+      ? { supplierId: purchase.supplierId, projectStoreId: purchase.projectStoreId, supplierInvoiceNo: purchase.supplierInvoiceNo ?? '', purchaseDate: purchase.purchaseDate, remarks: purchase.remarks ?? '',
           items: purchase.items.map((i) => ({ itemId: i.itemId, unitId: i.unitId, quantity: String(i.quantity), unitPrice: String(i.unitPrice), batchNo: i.batchNo ?? '', expiryDate: i.expiryDate ?? '', serials: i.serialNumbers.join('\n') })) }
-      : { supplierId: null, supplierInvoiceNo: '', purchaseDate: today(), remarks: '', items: [{ ...emptyLine }] },
+      : { supplierId: null, projectStoreId: project ? Number(params.get('project')) || null : null, supplierInvoiceNo: '', purchaseDate: today(), remarks: '', items: [{ ...emptyLine }] },
   })
   const lines = useFieldArray({ control, name: 'items' })
+  const projects = lookups.stores.filter((s) => s.type === 'Project')
   const [files, setFiles] = useState<File[]>([])
   const { open, preview } = useFilePreview()
   const attached = purchase?.documents ?? []
@@ -48,7 +51,7 @@ function PurchaseForm({ purchase, lookups }: { purchase?: Purchase; lookups: Loo
 
   const save = useAction(async (v: PurchaseForm) => {
     const body = {
-      ...v, version,
+      ...v, version, projectStoreId: project ? v.projectStoreId : null,
       items: v.items.map((l) => ({
         itemId: l.itemId, unitId: l.unitId, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice),
         batchNo: l.batchNo || null, expiryDate: l.expiryDate || null, serialNumbers: splitSerials(l.serials),
@@ -64,13 +67,13 @@ function PurchaseForm({ purchase, lookups }: { purchase?: Purchase; lookups: Loo
     }
     if (failed.length) toast.error(`The purchase is saved, but ${failed.length} ${failed.length === 1 ? 'file was' : 'files were'} not attached. ${failed.join(' ')}`, { duration: 15000 })
     return id
-  }, { success: 'Purchase saved', onDone: (id) => navigate(`${R.PURCHASES}/${id}`) })
+  }, { success: 'Purchase saved', onDone: (id) => navigate(`${base}/${id}`) })
 
   return (
     <form onSubmit={handleSubmit((v) => save.mutate(v))}>
-      <PageHeader title={purchase ? `Edit ${purchase.referenceNo}` : 'New purchase'} back={purchase ? `${R.PURCHASES}/${purchase.id}` : R.PURCHASES} pinActions
+      <PageHeader title={purchase ? `Edit ${purchase.referenceNo}` : project ? 'New project purchase' : 'New purchase'} back={purchase ? `${base}/${purchase.id}` : base} pinActions
         actions={<>
-          <LinkButton variant="outline" to={purchase ? `${R.PURCHASES}/${purchase.id}` : R.PURCHASES}>Cancel</LinkButton>
+          <LinkButton variant="outline" to={purchase ? `${base}/${purchase.id}` : base}>Cancel</LinkButton>
           <Button type="submit" loading={save.isPending}>Save draft</Button>
         </>} />
       <Card className="mb-5">
@@ -82,6 +85,14 @@ function PurchaseForm({ purchase, lookups }: { purchase?: Purchase; lookups: Loo
           </Field>
           <Field label="Supplier invoice number"><Input maxLength={100} {...register('supplierInvoiceNo')} /></Field>
           <Field label="Purchase date" required error={errors.purchaseDate?.message}><Input type="date" max={today()} {...register('purchaseDate', { required: 'Date is required' })} /></Field>
+          {project && (
+            <Field group label="Project" required error={errors.projectStoreId?.message} hint={projects.length === 0 ? 'No project yet. Create one on the Projects page.' : 'The stock is added to this project, not to the main store.'} className="md:col-span-3">
+              <Controller control={control} name="projectStoreId" rules={{ required: 'Choose the project' }} render={({ field }) => (
+                <Picker label="Project" value={field.value} onChange={field.onChange}
+                  options={projects.map((s) => ({ value: s.id, label: s.name, hint: s.code }))} />
+              )} />
+            </Field>
+          )}
           <Field label="Remarks" className="md:col-span-3"><Textarea rows={2} maxLength={1000} {...register('remarks')} /></Field>
         </div>
       </Card>

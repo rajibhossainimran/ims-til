@@ -53,8 +53,26 @@ export interface ItemLookup extends Named {
   units: ItemUnit[]
 }
 
+export interface StoreLookup extends Named {
+  code: string
+  type: StoreType
+  parentStoreId: number | null
+  memberIds: number[]
+}
+
+/** Sub-stores that stock can be issued to: every sub-store except one divided into zones, which is only a group. */
+export const issuableStores = (stores: StoreLookup[]) =>
+  stores.filter((s) => s.type === 'Sub' && !stores.some((z) => z.parentStoreId === s.id))
+
+/** "AHQ Zone" becomes "Dhaka Cantonment / AHQ Zone" where the group matters. */
+export const storeLabel = (stores: StoreLookup[], s: StoreLookup) => {
+  const parent = s.parentStoreId ? stores.find((p) => p.id === s.parentStoreId) : undefined
+  return parent ? `${parent.name} / ${s.name}` : s.name
+}
+
 export interface Lookups {
-  stores: (Named & { code: string; type: StoreType })[]
+  /** A zone has parentStoreId; a project lists the users its stock may go to. */
+  stores: StoreLookup[]
   departments: Named[]
   users: (Named & { departmentName: string | null })[]
   roles: Named[]

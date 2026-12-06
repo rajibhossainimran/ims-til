@@ -4,15 +4,15 @@ import { LinkButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { CategoryBadge, Facts, Loaded, StatusBadge } from '@/components/ui/display'
 import { LineApprovalBadge, LineDecisionBar } from '@/features/transfers/components/LineDecision'
-import { kinds, type Kind } from '@/features/transfers/config'
+import { kindOf, type Kind } from '@/features/transfers/config'
 import { receiverOf, type Transfer } from '@/features/transfers/types'
 import { useGet } from '@/hooks/useApi'
 import { fmtDateTime, fmtMoney, fmtPrice, fmtQty } from '@/shared/lib/utils'
 import { ApproveNotice } from './PurchasePanel'
 
 /** A stock issue or distribution voucher, with the decision buttons. */
-export function TransferPanel({ kind, id, approving, onClose }: { kind: Kind; id: number; approving?: boolean; onClose: () => void }) {
-  const k = kinds[kind]
+export function TransferPanel({ kind, project, id, approving, onClose }: { kind: Kind; project?: boolean; id: number; approving?: boolean; onClose: () => void }) {
+  const k = kindOf(kind, project)
   const query = useGet<Transfer>(`${k.api}/${id}`)
   const t = query.data
   const total = t?.items.reduce((sum, i) => sum + i.quantity * i.unitCost, 0) ?? 0

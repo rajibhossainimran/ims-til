@@ -8,7 +8,7 @@ import { Dialog } from '@/components/ui/dialog'
 import { Badge, Card, CategoryBadge, Empty, Facts, Loaded, PageHeader, Pagination, Table } from '@/components/ui/display'
 import { Field, Input, Picker, SearchInput, Select, Textarea } from '@/components/ui/form'
 import type { AvailableLot } from '@/features/transfers/types'
-import { useAction, useDebounced, useGet, useLookups } from '@/hooks/useApi'
+import { storeLabel, useAction, useDebounced, useGet, useLookups } from '@/hooks/useApi'
 import { usePageSize } from '@/hooks/usePageSize'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
@@ -137,7 +137,9 @@ export function ReturnFormPage() {
   const navigate = useNavigate()
   const { user, can } = usePermissions()
   const { stores, users, departments, items } = useLookups()
-  const mine = stores.filter((s) => (s.type === 'Main' ? can('MAIN_STORE') : user?.isSuperAdmin || user?.storeIds.includes(s.id)))
+  // A sub-store divided into zones is only a group, so goods come back into one of its zones instead.
+  const mine = stores.filter((s) => (s.type === 'Main' ? can('MAIN_STORE') : s.type === 'Project' ? can('PROJECT')
+    : !stores.some((z) => z.parentStoreId === s.id) && (user?.isSuperAdmin || user?.storeIds.includes(s.id))))
   const [storeId, setStoreId] = useState<number | null>(null)
   const store = mine.find((s) => s.id === (storeId ?? (mine.length === 1 ? mine[0].id : null)))
   const [source, setSource] = useState<ReturnSource | null>(null)
@@ -194,8 +196,8 @@ export function ReturnFormPage() {
     }))),
   }), { success: 'Return saved and stock updated', onDone: (id) => navigate(`${R.RETURNS}/${id}`) })
 
-  const sourceOptions = src === 'SubStore' ? stores.filter((s) => s.type === 'Sub' && s.id !== store?.id).map((s) => ({ value: s.id, label: s.name }))
-    : src === 'User' ? users.map((u) => ({ value: u.id, label: u.name, hint: u.departmentName ?? undefined }))
+  const sourceOptions = src === 'SubStore' ? stores.filter((s) => s.type === 'Sub' && s.id !== store?.id).map((s) => ({ value: s.id, label: storeLabel(stores, s) }))
+    : src === 'User' ? users.filter((u) => store?.type !== 'Project' || store.memberIds.includes(u.id)).map((u) => ({ value: u.id, label: u.name, hint: u.departmentName ?? undefined }))
       : departments.map((d) => ({ value: d.id, label: d.name }))
 
   return (
@@ -210,7 +212,7 @@ export function ReturnFormPage() {
         <div className="grid gap-4 md:grid-cols-3">
           <Field group label="Into store" required>
             <Picker label="Into store" value={store?.id ?? null} onChange={(v) => { setStoreId(v); setSource(null); reset() }}
-              options={mine.map((s) => ({ value: s.id, label: s.name, hint: s.type === 'Main' ? 'Main store' : s.code }))} />
+              options={mine.map((s) => ({ value: s.id, label: storeLabel(stores, s), hint: s.type === 'Main' ? 'Main store' : s.type === 'Project' ? 'Project' : s.code }))} />
           </Field>
           <Field group label="Returned by" required>
             <div className="flex gap-2">

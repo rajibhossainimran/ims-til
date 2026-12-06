@@ -34,6 +34,7 @@ const ItemsPage = page(() => import('@/features/items/pages/ItemsPage'), 'ItemsP
 const MainStorePage = page(stock, 'MainStorePage')
 const SubStoresPage = page(stock, 'SubStoresPage')
 const LedgerPage = page(stock, 'LedgerPage')
+const ProjectsPage = page(() => import('@/features/projects/pages/ProjectsPage'), 'ProjectsPage')
 const TransfersPage = page(() => import('@/features/transfers/pages/TransfersPage'), 'TransfersPage')
 const TransferFormPage = page(() => import('@/features/transfers/pages/TransferFormPage'), 'TransferFormPage')
 const TransferDetailPage = page(() => import('@/features/transfers/pages/TransferDetailPage'), 'TransferDetailPage')
@@ -64,13 +65,18 @@ export function AppRoutes() {
         {route(R.DASHBOARD, <DashboardPage />)}
         {route(R.PROFILE, <ProfilePage />)}
         {route(R.APPROVALS, <ApprovalsPage />)}
-        {route(R.PURCHASES, <PurchasesPage />)}
+        {route(R.PURCHASES, <PurchasesPage key="main" />)}
         {route(`${R.PURCHASES}/new`, <PurchaseFormPage key="new" />, R.PURCHASES, ['PURCHASE.CREATE'])}
         {route(`${R.PURCHASES}/:id/edit`, <PurchaseFormPage key="edit" />, R.PURCHASES, ['PURCHASE.UPDATE'])}
         {route(`${R.PURCHASES}/:id`, <PurchaseDetailPage />, R.PURCHASES)}
+        {route(R.PROJECT_PURCHASES, <PurchasesPage key="project" project />)}
+        {route(`${R.PROJECT_PURCHASES}/new`, <PurchaseFormPage key="project-new" project />, R.PROJECT_PURCHASES, ['PURCHASE.CREATE'])}
+        {route(`${R.PROJECT_PURCHASES}/:id/edit`, <PurchaseFormPage key="project-edit" project />, R.PROJECT_PURCHASES, ['PURCHASE.UPDATE'])}
+        {route(`${R.PROJECT_PURCHASES}/:id`, <PurchaseDetailPage key="project" />, R.PROJECT_PURCHASES)}
         {route(R.SUPPLIERS, <SuppliersPage />)}
         {route(R.MAIN_STORE, <MainStorePage />)}
         {route(R.SUB_STORES, <SubStoresPage />)}
+        {route(R.PROJECTS, <ProjectsPage />)}
         {route(R.LEDGER, <LedgerPage />)}
         {route(R.DAMAGED, <DamagedStockPage />)}
         {([['issue', R.STOCK_ISSUES, 'STOCK_ISSUE'], ['distribution', R.DISTRIBUTIONS, 'DISTRIBUTION']] as const).flatMap(([kind, path, module]) => [
@@ -79,6 +85,10 @@ export function AppRoutes() {
           route(`${path}/:id/edit`, <TransferFormPage key={`${kind}-edit`} kind={kind} />, path, [`${module}.UPDATE`]),
           route(`${path}/:id`, <TransferDetailPage key={kind} kind={kind} />, path),
         ])}
+        {route(R.PROJECT_DISTRIBUTIONS, <TransfersPage key="project" kind="distribution" project />)}
+        {route(`${R.PROJECT_DISTRIBUTIONS}/new`, <TransferFormPage key="project-new" kind="distribution" project />, R.PROJECT_DISTRIBUTIONS, ['DISTRIBUTION.CREATE'])}
+        {route(`${R.PROJECT_DISTRIBUTIONS}/:id/edit`, <TransferFormPage key="project-edit" kind="distribution" project />, R.PROJECT_DISTRIBUTIONS, ['DISTRIBUTION.UPDATE'])}
+        {route(`${R.PROJECT_DISTRIBUTIONS}/:id`, <TransferDetailPage key="project" kind="distribution" project />, R.PROJECT_DISTRIBUTIONS)}
         {route(R.RECEIVING, <ReceivingPage />)}
         {route(`${R.RECEIVING}/:id`, <ReceiveDetailPage />, R.RECEIVING)}
         {route(R.RETURNS, <ReturnsPage />)}

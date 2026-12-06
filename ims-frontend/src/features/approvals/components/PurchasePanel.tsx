@@ -1,6 +1,5 @@
 import { Download, ExternalLink, Eye, Info } from 'lucide-react'
 import { toast } from 'sonner'
-import { APP_ROUTES as R } from '@/app/config/constants'
 import { ApprovalSteps, DecisionBar } from '@/components/common/Approval'
 import { IconButton, LinkButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
@@ -8,6 +7,7 @@ import { Facts, Loaded, StatusBadge } from '@/components/ui/display'
 import { FileIcon, fileSize } from '@/features/purchases/components/Attachments'
 import { useFilePreview } from '@/features/purchases/components/FilePreview'
 import type { Purchase } from '@/features/purchases/types'
+import { purchaseRoute } from '@/features/purchases/pages/PurchasesPage'
 import { useGet } from '@/hooks/useApi'
 import type { ApiError } from '@/shared/api/client'
 import { downloadFile } from '@/shared/lib/export'
@@ -35,7 +35,7 @@ export function PurchasePanel({ id, approving, onClose }: { id: number; approvin
           {approving && p.status === 'Submitted' && <ApproveNotice />}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <StatusBadge status={p.status} />
-            <LinkButton variant="ghost" size="sm" to={`${R.PURCHASES}/${p.id}`} icon={<ExternalLink className="size-4" />}>Open full page</LinkButton>
+            <LinkButton variant="ghost" size="sm" to={`${purchaseRoute(p)}/${p.id}`} icon={<ExternalLink className="size-4" />}>Open full page</LinkButton>
           </div>
           {p.approvalSteps.length > 0 && <ApprovalSteps steps={p.approvalSteps} />}
           <Facts items={[['Supplier', p.supplierName], ['Invoice number', p.supplierInvoiceNo], ['Purchase date', fmtDate(p.purchaseDate)],

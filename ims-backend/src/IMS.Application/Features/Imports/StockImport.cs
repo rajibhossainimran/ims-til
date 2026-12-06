@@ -152,6 +152,9 @@ namespace IMS.Application.Features.Imports
                 if (name.Length > 200) preview.Errors.Add($"The column name '{name[..40]}...' is too long.");
                 if (store is { Type: StoreType.Main }) preview.Errors.Add($"The column '{name}' is the Main Store; its stock comes from the In Store column.");
                 if (store is { IsActive: false }) preview.Errors.Add($"The sub-store '{name}' is inactive.");
+                if (store != null && stores.Any(s => s.ParentStoreId == store.Id))
+                    preview.Errors.Add($"'{name}' is divided into zones; use one column per zone instead.");
+                if (store is { Type: StoreType.Project }) preview.Errors.Add($"'{name}' is a project, not a sub-store.");
                 preview.Stores.Add(new ImportStoreDto { Name = name, StoreId = store?.Id });
             }
             if (sheet.StoreNames.Select(StoreCode).Distinct().Count() != sheet.StoreNames.Count)

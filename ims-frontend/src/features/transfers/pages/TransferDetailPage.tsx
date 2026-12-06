@@ -11,19 +11,19 @@ import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
 import { LineDecisionBar, waitingLines } from '../components/LineDecision'
 import { TransferView } from '../components/TransferView'
-import { kinds, type Kind } from '../config'
+import { kindOf, type Kind } from '../config'
 import { receiverOf, type Transfer } from '../types'
 
 type Ask = 'submit' | 'dispatch' | 'cancel'
 
-export function TransferDetailPage({ kind }: { kind: Kind }) {
+export function TransferDetailPage({ kind, project = false }: { kind: Kind; project?: boolean }) {
   const { id } = useParams()
-  const query = useGet<Transfer>(`${kinds[kind].api}/${id}`)
-  return <Loaded query={query}>{(t) => <Detail kind={kind} transfer={t} />}</Loaded>
+  const query = useGet<Transfer>(`${kindOf(kind).api}/${id}`)
+  return <Loaded query={query}>{(t) => <Detail kind={kind} project={project} transfer={t} />}</Loaded>
 }
 
-function Detail({ kind, transfer: t }: { kind: Kind; transfer: Transfer }) {
-  const k = kinds[kind]
+function Detail({ kind, project, transfer: t }: { kind: Kind; project: boolean; transfer: Transfer }) {
+  const k = kindOf(kind, project)
   const { can, user } = usePermissions()
   const [ask, setAsk] = useState<Ask | null>(null)
   const act = useAction(({ action, remarks }: { action: Ask; remarks: string }) => api.post(`${k.api}/${t.id}/${action}`, { version: t.version, remarks }),

@@ -13,7 +13,8 @@ namespace IMS.Application.Features.Transfers.Commands
     // ============= RECEIVE =============
     /// <summary>
     /// The receiver says how much arrived good, damaged or short. Whatever is not mentioned stays in transit,
-    /// so a delivery can be received in parts.
+    /// so a delivery can be received in parts; but then the receiver must write where the rest is
+    /// (line remarks for a line confirmed in part, receipt remarks for lines not confirmed at all).
     /// </summary>
     public class ReceiveTransferCommand : IRequest<long>
     {
@@ -102,6 +103,12 @@ namespace IMS.Application.Features.Transfers.Commands
             };
             _context.Receipts.Add(receipt);
 
+            // Sent 100, confirmed 90: the remaining 10 stay in transit, and the receiver has to say where they are.
+            var untouched = transfer.Items.Where(i => i.InTransit > 0 && request.Items.All(x => x.TransferItemId != i.Id)).ToList();
+            if (untouched.Count > 0 && string.IsNullOrWhiteSpace(request.Remarks))
+                throw new BadRequestException(
+                    $"{string.Join(", ", untouched.Select(i => i.Lot.Item.Name))}: not confirmed. Write in the receipt remarks where the goods are.");
+
             var movements = new List<StockMovement>();
             var lines = new List<(StockTransferItem Item, ReceiptItem Line)>();
             foreach (var input in request.Items)
@@ -149,6 +156,9 @@ namespace IMS.Application.Features.Transfers.Commands
             var total = input.GoodQuantity + input.DamagedQuantity + input.ShortQuantity;
             if (total > item.InTransit)
                 throw new BadRequestException($"{item.Lot.Item.Name}: only {item.InTransit:0.###} is still to be received.");
+            if (total < item.InTransit && string.IsNullOrWhiteSpace(input.Remarks))
+                throw new BadRequestException(
+                    $"{item.Lot.Item.Name}: {item.InTransit:0.###} to receive, {total:0.###} confirmed. Write where the remaining {item.InTransit - total:0.###} is.");
 
             var good = TransferAccess.NormalizeSerials(input.GoodSerials);
             var damaged = TransferAccess.NormalizeSerials(input.DamagedSerials);

@@ -54,9 +54,9 @@ namespace IMS.Application.Features.Transfers
             if (!await _access.HasAsync(module, PermissionActions.Create) && !await _access.HasAsync(module, PermissionActions.Update))
                 throw new ForbiddenAccessException();
 
-            var wanted = request.Type == DocumentType.StockIssue ? StoreType.Main : StoreType.Sub;
+            var isIssue = request.Type == DocumentType.StockIssue;
             var storeId = await _context.Stores
-                .Where(s => s.Type == wanted && (wanted == StoreType.Main || s.Id == request.FromStoreId))
+                .Where(s => isIssue ? s.Type == StoreType.Main : s.Id == request.FromStoreId && (s.Type == StoreType.Sub || s.Type == StoreType.Project))
                 .Select(s => (long?)s.Id)
                 .FirstOrDefaultAsync(cancellationToken) ?? throw new BadRequestException("Select a sub-store.");
             await _access.EnsureCanActOnStoreAsync(storeId, cancellationToken);

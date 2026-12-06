@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace IMS.Infrastructure.Persistence
 {
     /// <summary>
-    /// Starting roles, sub-stores, users and approval steps (--seed-defaults). Adds only what is missing and never
+    /// Starting roles, sub-stores (with the zones of Dhaka Cantonment and their in-charges), users and approval steps (--seed-defaults). Adds only what is missing and never
     /// changes what exists, so it is safe to run again.
     /// </summary>
     public class DefaultsSeeder
@@ -129,6 +129,22 @@ namespace IMS.Infrastructure.Persistence
                 subStores.Add((store, username));
             }
 
+            // The zones of Dhaka Cantonment, each with its own in-charge. --migrate-database adds the zones when
+            // Dhaka Cantonment already exists; on a new database they are added here with it.
+            var cantonment = subStores.Single(s => s.Store.Code == "DHAKA-CANTONMENT" || s.Username == "cantonment").Store;
+            var zones = new List<(Store Store, string Username)>();
+            foreach (var (code, name, username) in ApplicationDbContextInitialiser.CantonmentZones)
+            {
+                var zone = stores.FirstOrDefault(s => s.Code == code);
+                if (zone == null)
+                {
+                    zone = new Store { Code = code, Name = name, Type = StoreType.Sub, ParentStore = cantonment, DepartmentId = cantonment.DepartmentId };
+                    _context.Stores.Add(zone);
+                    result.Stores.Add(name);
+                }
+                zones.Add((zone, username));
+            }
+
             var taken = (await _context.Users.Select(u => u.Username).ToListAsync()).ToHashSet();
             void AddUser(string username, string fullName, string roleName, IEnumerable<Store> assigned)
             {
@@ -143,9 +159,12 @@ namespace IMS.Infrastructure.Persistence
 
             // Only the head may settle shortages and damage of every sub-store.
             foreach (var (username, role) in Users)
-                AddUser(username, role, role, role == "Operations Head" ? subStores.Select(s => s.Store) : []);
+                AddUser(username, role, role, role == "Operations Head" ? subStores.Concat(zones).Select(s => s.Store) : []);
+            // The Dhaka Cantonment in-charge also looks after every zone under it.
             foreach (var (store, username) in subStores)
-                AddUser(username, $"{store.Name} In-charge", "Sub-Store In-charge", [store]);
+                AddUser(username, $"{store.Name} In-charge", "Sub-Store In-charge", store == cantonment ? [store, .. zones.Select(z => z.Store)] : [store]);
+            foreach (var (zone, username) in zones)
+                AddUser(username, $"{zone.Name} In-charge", "Sub-Store In-charge", [zone]);
 
             var configured = await _context.ApprovalSteps.Select(s => s.DocumentType).Distinct().ToListAsync();
             foreach (var (type, names) in Approvals.Where(a => !configured.Contains(a.Type)))

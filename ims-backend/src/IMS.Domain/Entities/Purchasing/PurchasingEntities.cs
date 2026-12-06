@@ -18,6 +18,10 @@ namespace IMS.Domain.Entities.Purchasing
         public long SupplierId { get; set; }
         public Supplier Supplier { get; set; } = null!;
         public string? SupplierInvoiceNo { get; set; }
+
+        /// <summary>Bought for a project: the stock goes to that project's store instead of the Main Store.</summary>
+        public long? ProjectStoreId { get; set; }
+        public Organization.Store? ProjectStore { get; set; }
         public DateOnly PurchaseDate { get; set; }
         public string? Remarks { get; set; }
         public PurchaseStatus Status { get; set; } = PurchaseStatus.Draft;

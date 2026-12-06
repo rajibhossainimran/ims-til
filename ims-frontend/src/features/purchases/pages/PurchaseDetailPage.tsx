@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Download, Eye, Pencil, Send, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
-import { APP_ROUTES as R } from '@/app/config/constants'
 import { ApprovalSteps, DecisionBar, HistoryCard } from '@/components/common/Approval'
 import { PrintButton, PrintHeader, Signatures } from '@/components/common/Print'
 import { Button, IconButton, LinkButton } from '@/components/ui/button'
@@ -16,6 +15,7 @@ import { api, type ApiError } from '@/shared/api/client'
 import { downloadFile } from '@/shared/lib/export'
 import { fmtDate, fmtDateTime, fmtMoney, fmtPrice, fmtQty } from '@/shared/lib/utils'
 import type { Purchase } from '../types'
+import { purchaseRoute } from './PurchasesPage'
 
 
 export function PurchaseDetailPage() {
@@ -32,9 +32,10 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
   const url = `/purchases/${p.id}`
   const { open, preview } = useFilePreview()
   const view = (d: { id: number; fileName: string }) => open({ name: d.fileName, url: `${url}/invoices/${d.id}` })
+  const base = purchaseRoute(p)
   const editable = p.status === 'Draft' || p.status === 'Returned'
   const submit = useAction((remarks: string) => api.post(`${url}/submit`, { remarks }), { success: 'Submitted for approval', onDone: () => setAsking(null) })
-  const remove = useAction(() => api.delete(url), { success: 'Purchase deleted', onDone: () => navigate(R.PURCHASES, { replace: true }) })
+  const remove = useAction(() => api.delete(url), { success: 'Purchase deleted', onDone: () => navigate(base, { replace: true }) })
   const removeFile = useAction((docId: number) => api.delete(`${url}/invoices/${docId}`), { success: 'File removed' })
   const upload = useAction(async (chosen: File[]) => {
     for (const f of chosen) {
@@ -53,19 +54,19 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
 
   return (
     <>
-      <PageHeader back={R.PURCHASES} title={<span className="flex flex-wrap items-center gap-3">{p.referenceNo}<StatusBadge status={p.status} /></span>}
+      <PageHeader back={base} title={<span className="flex flex-wrap items-center gap-3">{p.referenceNo}<StatusBadge status={p.status} /></span>}
         actions={<>
           <PrintButton />
           {editable && can('PURCHASE', 'DELETE') && p.approvalSteps.length === 0 && <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={() => setAsking('delete')}>Delete</Button>}
-          {editable && can('PURCHASE', 'UPDATE') && <LinkButton variant="outline" to={`${R.PURCHASES}/${p.id}/edit`} icon={<Pencil className="size-4" />}>Edit</LinkButton>}
+          {editable && can('PURCHASE', 'UPDATE') && <LinkButton variant="outline" to={`${base}/${p.id}/edit`} icon={<Pencil className="size-4" />}>Edit</LinkButton>}
           {editable && can('PURCHASE', 'SUBMIT') && <Button icon={<Send className="size-4" />} onClick={() => setAsking('submit')}>Submit</Button>}
           {p.status === 'Submitted' && <DecisionBar baseUrl="/purchases" id={p.id} version={p.version} />}
         </>} />
-      <PrintHeader title="Purchase" subtitle={p.referenceNo} />
+      <PrintHeader title={p.projectStoreId ? 'Project purchase' : 'Purchase'} subtitle={p.referenceNo} />
       <div className="space-y-5">
         {p.approvalSteps.length > 0 && <div className="no-print"><ApprovalSteps steps={p.approvalSteps} /></div>}
         <Card>
-          <Facts items={[['Supplier', p.supplierName], ['Invoice number', p.supplierInvoiceNo], ['Purchase date', fmtDate(p.purchaseDate)],
+          <Facts items={[['Supplier', p.supplierName], ['Bought for', p.projectName ? `Project: ${p.projectName}` : 'Main store'], ['Invoice number', p.supplierInvoiceNo], ['Purchase date', fmtDate(p.purchaseDate)],
             ['Approved', p.approvedAt ? fmtDateTime(p.approvedAt) : ''], ...(p.remarks ? [['Remarks', p.remarks] as [string, string]] : [])]} />
         </Card>
         <Card title="Items" flush>

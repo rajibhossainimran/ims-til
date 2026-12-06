@@ -30,6 +30,7 @@ namespace IMS.Infrastructure.Persistence
         public DbSet<Department> Departments => Set<Department>();
         public DbSet<Store> Stores => Set<Store>();
         public DbSet<UserStore> UserStores => Set<UserStore>();
+        public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
 
         // Catalog
         public DbSet<Category> Categories => Set<Category>();

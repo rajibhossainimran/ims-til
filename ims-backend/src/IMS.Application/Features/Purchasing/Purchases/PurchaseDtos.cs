@@ -9,6 +9,10 @@ namespace IMS.Application.Features.Purchasing.Purchases
         public long SupplierId { get; set; }
         public string SupplierName { get; set; } = string.Empty;
         public string? SupplierInvoiceNo { get; set; }
+
+        /// <summary>Set when bought for a project: the stock goes to the project instead of the Main Store.</summary>
+        public long? ProjectStoreId { get; set; }
+        public string? ProjectName { get; set; }
         public DateOnly PurchaseDate { get; set; }
         public PurchaseStatus Status { get; set; }
         public int ItemCount { get; set; }

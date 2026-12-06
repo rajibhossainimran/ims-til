@@ -5,6 +5,8 @@ export const purchaseStatuses: PurchaseStatus[] = ['Draft', 'Submitted', 'Return
 
 export interface PurchaseRow {
   id: number; referenceNo: string; supplierId: number; supplierName: string; supplierInvoiceNo: string | null
+  /** Bought for a project: its stock goes to the project, not to the main store. */
+  projectStoreId: number | null; projectName: string | null
   purchaseDate: string; status: PurchaseStatus; itemCount: number; totalAmount: number; createdAt: string
 }
 

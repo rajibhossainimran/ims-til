@@ -28,6 +28,18 @@ namespace IMS.Infrastructure.Persistence.Configurations.Organization
             // Only one Main Store can exist.
             builder.HasIndex(x => x.Type).IsUnique().HasFilter($"\"Type\" = {(int)StoreType.Main}");
             builder.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.ParentStore).WithMany(x => x.Zones).HasForeignKey(x => x.ParentStoreId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+
+    public class ProjectMemberConfiguration : IEntityTypeConfiguration<ProjectMember>
+    {
+        public void Configure(EntityTypeBuilder<ProjectMember> builder)
+        {
+            builder.ToTable("project_members");
+            builder.HasKey(x => new { x.StoreId, x.UserId });
+            builder.HasOne(x => x.Store).WithMany(x => x.Members).HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Cascade);
+            builder.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         }
     }
 

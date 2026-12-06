@@ -24,6 +24,7 @@ namespace IMS.Domain.Constants
         public const string DamagedStock = "DAMAGED_STOCK";
         public const string Dashboard = "DASHBOARD";
         public const string Reports = "REPORTS";
+        public const string Project = "PROJECT";
     }
 
     public static class PermissionActions
@@ -75,6 +76,7 @@ namespace IMS.Domain.Constants
             [PermissionModules.DamagedStock] = [PermissionActions.View, PermissionActions.Resolve],
             [PermissionModules.Dashboard] = [PermissionActions.View],
             [PermissionModules.Reports] = [PermissionActions.View, PermissionActions.Export],
+            [PermissionModules.Project] = [PermissionActions.View, PermissionActions.Create, PermissionActions.Update],
         };
 
         public static string Code(string module, string action) => $"{module}.{action}".ToUpperInvariant();

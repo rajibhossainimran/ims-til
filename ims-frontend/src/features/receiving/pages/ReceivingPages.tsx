@@ -66,9 +66,14 @@ function ReceiveDetail({ transfer: t }: { transfer: Transfer }) {
     return { good: Number(e.good) || 0, damaged: Number(e.damaged) || 0, short: Number(e.short) || 0 }
   }
   const sum = (i: TransferItem) => { const a = amounts(i); return round3(a.good + a.damaged + a.short) }
-  const needsRemarks = (i: TransferItem) => { const a = amounts(i); return a.damaged + a.short > 0 && !entryOf(i).remarks.trim() }
+  // Sent 100, confirmed 90: the receiver must say where the other 10 are.
+  const left = (i: TransferItem) => Math.max(0, round3(i.inTransit - sum(i)))
+  const asksRemarks = (i: TransferItem) => { const a = amounts(i); return a.damaged + a.short > 0 || (sum(i) > 0 && left(i) > 0) }
+  const needsRemarks = (i: TransferItem) => asksRemarks(i) && !entryOf(i).remarks.trim()
   const filled = pending.filter((i) => sum(i) > 0)
-  const invalid = filled.length === 0 || filled.some((i) => sum(i) > i.inTransit || needsRemarks(i))
+  const untouched = filled.length > 0 ? pending.filter((i) => sum(i) === 0) : []
+  const needsReceiptRemarks = untouched.length > 0 && !remarks.trim()
+  const invalid = filled.length === 0 || filled.some((i) => sum(i) > i.inTransit || needsRemarks(i)) || needsReceiptRemarks
 
   const allGood = () => setEntries(Object.fromEntries(pending.map((i) => [i.id, { ...emptyEntry, good: String(i.inTransit), serials: Object.fromEntries(pendingSerials(i).map((s) => [s, 'good' as Outcome])) }])))
   const confirm = useAction(() => api.post(`/receiving/${t.id}/confirm`, {
@@ -122,9 +127,10 @@ function ReceiveDetail({ transfer: t }: { transfer: Transfer }) {
                         </div>
                       )}
                       {over && <p role="alert" className="text-xs font-semibold text-damaged">Only {fmtQty(i.inTransit)} is still to be confirmed.</p>}
-                      {(a.damaged > 0 || a.short > 0) && (
-                        <Field label="What happened" required error={needsRemarks(i) ? 'Write what was short or damaged' : undefined}>
-                          <Input maxLength={1000} value={e.remarks} placeholder="For example: 10 received, 12 were sent" onChange={(ev) => patch(i, { remarks: ev.target.value })} />
+                      {asksRemarks(i) && (
+                        <Field label={a.damaged + a.short > 0 ? 'What happened' : `Where are the remaining ${fmtQty(left(i))}?`} required
+                          error={needsRemarks(i) ? (a.damaged + a.short > 0 ? 'Write what was short or damaged' : `${fmtQty(i.inTransit)} sent, ${fmtQty(sum(i))} confirmed: write where the remaining ${fmtQty(left(i))} is`) : undefined}>
+                          <Input maxLength={1000} value={e.remarks} placeholder={a.damaged + a.short > 0 ? 'For example: 10 received, 12 were sent' : 'For example: 10 still with the carrier, coming tomorrow'} onChange={(ev) => patch(i, { remarks: ev.target.value })} />
                         </Field>
                       )}
                     </div>
@@ -133,10 +139,13 @@ function ReceiveDetail({ transfer: t }: { transfer: Transfer }) {
               })}
             </div>
             <div className="flex flex-wrap items-end gap-4 border-t border-line px-4 py-4 max-sm:*:w-full sm:px-5">
-              <Field label="Receipt remarks" className="min-w-60 flex-1"><Textarea rows={1} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
+              <Field label="Receipt remarks" className="min-w-60 flex-1" required={untouched.length > 0}
+                error={needsReceiptRemarks ? `${untouched.map((i) => i.itemName).join(', ')} not confirmed: write where ${untouched.length === 1 ? 'it is' : 'they are'}` : undefined}>
+                <Textarea rows={1} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+              </Field>
               <Button variant="success" icon={<PackageCheck className="size-4" />} disabled={invalid} loading={confirm.isPending} onClick={() => confirm.mutate(undefined)}>Confirm receipt</Button>
             </div>
-            <p className="px-5 pb-4 text-xs text-muted">Whatever you leave empty stays in transit, so you can confirm a delivery in parts. {t.dispatchedByName === (user?.fullName ?? user?.username) && 'The person who dispatched a voucher cannot confirm it.'}</p>
+            <p className="px-5 pb-4 text-xs text-muted">Whatever you leave empty stays in transit, so you can confirm a delivery in parts, but you must write where the rest is. {t.dispatchedByName === (user?.fullName ?? user?.username) && 'The person who dispatched a voucher cannot confirm it.'}</p>
           </Card>
         )}
         <TransferView transfer={t} />

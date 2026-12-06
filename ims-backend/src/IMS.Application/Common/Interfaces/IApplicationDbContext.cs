@@ -25,6 +25,7 @@ namespace IMS.Application.Common.Interfaces
         DbSet<Department> Departments { get; }
         DbSet<Store> Stores { get; }
         DbSet<UserStore> UserStores { get; }
+        DbSet<ProjectMember> ProjectMembers { get; }
 
         // Catalog
         DbSet<Category> Categories { get; }

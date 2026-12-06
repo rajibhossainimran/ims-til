@@ -7,7 +7,7 @@ import { Button, IconButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Badge, Card, Empty, Facts, Loaded, PageHeader, Pagination, Table } from '@/components/ui/display'
 import { Checkbox, Field, Input, MultiPicker, SearchInput, Select } from '@/components/ui/form'
-import { useAction, useDebounced, useGet, useLookups } from '@/hooks/useApi'
+import { storeLabel, useAction, useDebounced, useGet, useLookups } from '@/hooks/useApi'
 import { usePageSize } from '@/hooks/usePageSize'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
@@ -55,7 +55,7 @@ export function UsersPage() {
         <div className="filters flex flex-wrap gap-2 font-normal">
           <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1) }} />
           <Select aria-label="Store" className="w-48" value={storeId} onChange={(e) => { setStoreId(e.target.value); setPage(1) }}>
-            <option value="">All stores</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <option value="">All stores</option>{stores.filter((s) => s.type !== 'Project').map((s) => <option key={s.id} value={s.id}>{storeLabel(stores, s)}</option>)}
           </Select>
         </div>}
         actions={
@@ -173,7 +173,7 @@ function UserDialog({ user, onClose }: { user: User | null; onClose: () => void 
           <Controller control={control} name="roleIds" render={({ field }) => <MultiPicker label="Roles" options={options(roles)} value={field.value} onChange={field.onChange} />} />
         </Field>
         <Field group label="Stores" className="sm:col-span-2" hint="Sub-stores where this user issues, receives and sees stock">
-          <Controller control={control} name="storeIds" render={({ field }) => <MultiPicker label="Stores" options={options(stores, user?.stores)} value={field.value} onChange={field.onChange} />} />
+          <Controller control={control} name="storeIds" render={({ field }) => <MultiPicker label="Stores" options={options(stores.filter((s) => s.type !== 'Project').map((s) => ({ id: s.id, name: storeLabel(stores, s) })), user?.stores)} value={field.value} onChange={field.onChange} />} />
         </Field>
         {user && <div className="sm:col-span-2"><Checkbox label="Account enabled" hint="A disabled user is signed out of all actions at once." {...register('isActive')} /></div>}
       </form>

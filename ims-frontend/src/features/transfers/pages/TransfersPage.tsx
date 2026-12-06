@@ -4,11 +4,11 @@ import { Plus } from 'lucide-react'
 import { LinkButton } from '@/components/ui/button'
 import { Badge, Card, Empty, Loaded, PageHeader, Pagination, StatusBadge, Table, type Column } from '@/components/ui/display'
 import { SearchInput, Select } from '@/components/ui/form'
-import { useDebounced, useGet, useLookups } from '@/hooks/useApi'
+import { issuableStores, storeLabel, useDebounced, useGet, useLookups } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { fmtDate, fmtDateTime, humanize } from '@/shared/lib/utils'
 import type { Paged } from '@/shared/types'
-import { kinds, type Kind } from '../config'
+import { kindOf, type Kind } from '../config'
 import { viewColumn } from '@/components/common/ViewColumn'
 import { TransferPanel } from '@/features/approvals/components/TransferPanel'
 import { usePageSize } from '@/hooks/usePageSize'
@@ -24,18 +24,19 @@ export const transferColumns = (linkTo: (row: TransferRow) => string): Column<Tr
   { header: 'Status', cell: (r) => <span className="flex flex-wrap items-center gap-1.5"><StatusBadge status={r.status} />{r.pendingLines > 0 && <Badge tone="transit">{r.pendingLines} waiting approval</Badge>}</span> },
 ]
 
-export function TransfersPage({ kind }: { kind: Kind }) {
-  const k = kinds[kind]
+export function TransfersPage({ kind, project = false }: { kind: Kind; project?: boolean }) {
+  const k = kindOf(kind, project)
   const { can } = usePermissions()
-  const subs = useLookups().stores.filter((s) => s.type === 'Sub')
+  const { stores } = useLookups()
+  const subs = project ? stores.filter((s) => s.type === 'Project') : issuableStores(stores)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [storeId, setStoreId] = useState('')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = usePageSize(kind === 'issue' ? 'stock-issues' : 'distributions')
+  const [pageSize, setPageSize] = usePageSize(project ? 'project-distributions' : kind === 'issue' ? 'stock-issues' : 'distributions')
   const [viewing, setViewing] = useState<number | null>(null)
   const query = useGet<Paged<TransferRow>>(k.api, {
-    search: useDebounced(search), status, pageNumber: page, pageSize, [kind === 'issue' ? 'toStoreId' : 'fromStoreId']: storeId,
+    search: useDebounced(search), status, project: kind === 'distribution' ? project : undefined, pageNumber: page, pageSize, [kind === 'issue' ? 'toStoreId' : 'fromStoreId']: storeId,
   })
 
   return (
@@ -48,8 +49,8 @@ export function TransfersPage({ kind }: { kind: Kind }) {
           <Select aria-label="Status" className="w-44" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
             <option value="">All statuses</option>{transferStatuses.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
           </Select>
-          <Select aria-label="Sub-store" className="w-44" value={storeId} onChange={(e) => { setStoreId(e.target.value); setPage(1) }}>
-            <option value="">All sub-stores</option>{subs.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <Select aria-label={project ? 'Project' : 'Sub-store'} className="w-44" value={storeId} onChange={(e) => { setStoreId(e.target.value); setPage(1) }}>
+            <option value="">{project ? 'All projects' : kind === 'issue' ? 'All sub-stores' : 'All sub-stores'}</option>{subs.map((s) => <option key={s.id} value={s.id}>{storeLabel(stores, s)}</option>)}
           </Select>
         </div>}>
         <Loaded query={query}>{(data) => <>
@@ -58,7 +59,7 @@ export function TransfersPage({ kind }: { kind: Kind }) {
             pageSize={pageSize} onPageSize={(n) => { setPageSize(n); setPage(1) }} />
         </>}</Loaded>
       </Card>
-      {viewing !== null && <TransferPanel key={viewing} kind={kind} id={viewing} onClose={() => setViewing(null)} />}
+      {viewing !== null && <TransferPanel key={viewing} kind={kind} project={project} id={viewing} onClose={() => setViewing(null)} />}
     </>
   )
 }

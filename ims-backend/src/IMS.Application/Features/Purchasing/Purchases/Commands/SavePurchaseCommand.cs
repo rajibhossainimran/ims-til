@@ -18,6 +18,9 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
         public int Version { get; set; }
         public long SupplierId { get; set; }
         public string? SupplierInvoiceNo { get; set; }
+
+        /// <summary>Buy for this project; empty buys for the Main Store.</summary>
+        public long? ProjectStoreId { get; set; }
         public DateOnly PurchaseDate { get; set; }
         public string? Remarks { get; set; }
         public List<PurchaseItemInput> Items { get; set; } = new();
@@ -86,6 +89,10 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
             if (!await _context.Suppliers.AnyAsync(s => s.Id == request.SupplierId && s.IsActive, cancellationToken))
                 throw new BadRequestException("Supplier does not exist or is inactive.");
 
+            if (request.ProjectStoreId != null &&
+                !await _context.Stores.AnyAsync(s => s.Id == request.ProjectStoreId && s.Type == StoreType.Project && s.IsActive, cancellationToken))
+                throw new BadRequestException("Project does not exist or is inactive.");
+
             var invoiceNo = string.IsNullOrWhiteSpace(request.SupplierInvoiceNo)
                 ? null : request.SupplierInvoiceNo.Trim().ToUpperInvariant();
             if (invoiceNo != null && await _context.Purchases.AnyAsync(p => p.Id != request.Id
@@ -106,6 +113,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
 
             purchase.SupplierId = request.SupplierId;
             purchase.SupplierInvoiceNo = invoiceNo;
+            purchase.ProjectStoreId = request.ProjectStoreId;
             purchase.PurchaseDate = request.PurchaseDate;
             purchase.Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();
             purchase.LastEditedBy = _currentUser.UserId;

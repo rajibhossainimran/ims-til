@@ -35,6 +35,7 @@ namespace IMS.Infrastructure.Persistence.Configurations.Purchasing
             builder.HasIndex(x => new { x.SupplierId, x.SupplierInvoiceNo }).IsUnique()
                 .HasFilter($"\"Status\" <> {(int)PurchaseStatus.Rejected}");
             builder.HasOne(x => x.Supplier).WithMany().HasForeignKey(x => x.SupplierId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(x => x.ProjectStore).WithMany().HasForeignKey(x => x.ProjectStoreId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 

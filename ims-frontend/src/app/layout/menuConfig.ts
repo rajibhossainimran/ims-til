@@ -1,6 +1,6 @@
 import {
-  AlertOctagon, ArrowRightLeft, BookOpen, Boxes, Building2, ClipboardCheck, FileBarChart2, FileSpreadsheet, GitBranch, LayoutDashboard,
-  ListTree, Package, PackageCheck, PackageX, Ruler, Send, ShieldCheck, ShoppingCart, Store, Truck, Undo2, Users, Warehouse, type LucideIcon,
+  AlertOctagon, ArrowRightLeft, BookOpen, Boxes, Building2, ClipboardCheck, FileBarChart2, FileSpreadsheet, FolderKanban, GitBranch, LayoutDashboard,
+  ListTree, Package, PackageCheck, PackageX, Ruler, Send, SendHorizontal, ShieldCheck, ShoppingBag, ShoppingCart, Store, Truck, Undo2, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 import { APP_ROUTES as R } from '@/app/config/constants'
 
@@ -33,8 +33,16 @@ export const menu: { title: string; items: MenuItem[] }[] = [
     items: [
       { label: 'Main store', to: R.MAIN_STORE, icon: Warehouse, any: ['MAIN_STORE'] },
       { label: 'Sub-stores', to: R.SUB_STORES, icon: Store, any: ['SUB_STORE', 'SUB_STORE.VIEW_ALL'] },
-      { label: 'Stock ledger', to: R.LEDGER, icon: BookOpen, any: ['MAIN_STORE', 'SUB_STORE', 'SUB_STORE.VIEW_ALL'] },
+      { label: 'Stock ledger', to: R.LEDGER, icon: BookOpen, any: ['MAIN_STORE', 'SUB_STORE', 'SUB_STORE.VIEW_ALL', 'PROJECT'] },
       { label: 'Damaged stock', to: R.DAMAGED, icon: PackageX, any: ['DAMAGED_STOCK'] },
+    ],
+  },
+  {
+    title: 'Projects',
+    items: [
+      { label: 'Projects', to: R.PROJECTS, icon: FolderKanban, any: ['PROJECT'] },
+      { label: 'Project purchase', to: R.PROJECT_PURCHASES, icon: ShoppingBag, any: ['PROJECT'] },
+      { label: 'Project distribution', to: R.PROJECT_DISTRIBUTIONS, icon: SendHorizontal, any: ['PROJECT'] },
     ],
   },
   {

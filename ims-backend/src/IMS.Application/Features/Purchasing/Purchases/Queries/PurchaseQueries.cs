@@ -17,6 +17,10 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
         public string? Search { get; set; }
         public PurchaseStatus? Status { get; set; }
         public long? SupplierId { get; set; }
+        public long? ProjectStoreId { get; set; }
+
+        /// <summary>true: only purchases for a project; false: only purchases for the main store. Empty: all.</summary>
+        public bool? Project { get; set; }
         public DateOnly? From { get; set; }
         public DateOnly? To { get; set; }
         public int PageNumber { get; set; } = 1;
@@ -46,6 +50,8 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
             var query = _context.Purchases.AsNoTracking();
             if (request.Status != null) query = query.Where(p => p.Status == request.Status);
             if (request.SupplierId != null) query = query.Where(p => p.SupplierId == request.SupplierId);
+            if (request.ProjectStoreId != null) query = query.Where(p => p.ProjectStoreId == request.ProjectStoreId);
+            if (request.Project != null) query = query.Where(p => (p.ProjectStoreId != null) == request.Project);
             if (request.From != null) query = query.Where(p => p.PurchaseDate >= request.From);
             if (request.To != null) query = query.Where(p => p.PurchaseDate <= request.To);
             if (!string.IsNullOrWhiteSpace(request.Search))
@@ -131,6 +137,8 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                     SupplierId = p.SupplierId,
                     SupplierName = p.Supplier.Name,
                     SupplierInvoiceNo = p.SupplierInvoiceNo,
+                    ProjectStoreId = p.ProjectStoreId,
+                    ProjectName = p.ProjectStore != null ? p.ProjectStore.Name : null,
                     PurchaseDate = p.PurchaseDate,
                     Status = p.Status,
                     Remarks = p.Remarks,
@@ -246,6 +254,8 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
             SupplierId = p.SupplierId,
             SupplierName = p.Supplier.Name,
             SupplierInvoiceNo = p.SupplierInvoiceNo,
+            ProjectStoreId = p.ProjectStoreId,
+            ProjectName = p.ProjectStore != null ? p.ProjectStore.Name : null,
             PurchaseDate = p.PurchaseDate,
             Status = p.Status,
             ItemCount = p.Items.Count,

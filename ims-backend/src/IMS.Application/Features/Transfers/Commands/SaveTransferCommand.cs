@@ -87,7 +87,7 @@ namespace IMS.Application.Features.Transfers.Commands
 
             var from = await GetFromStoreAsync(request, cancellationToken);
             await _access.EnsureCanActOnStoreAsync(from.Id, cancellationToken);
-            await EnsureRecipientAsync(request, cancellationToken);
+            await EnsureRecipientAsync(request, from, cancellationToken);
             var lines = await BuildLinesAsync(request, from.Id, cancellationToken);
             var needsApprovalLines = lines.Any(l => l.Lot.Item.Category.RequiresDistributionApproval);
 
@@ -145,16 +145,25 @@ namespace IMS.Application.Features.Transfers.Commands
             if (request.Type == DocumentType.StockIssue)
                 return await _context.Stores.SingleAsync(s => s.Type == StoreType.Main, cancellationToken);
             return await _context.Stores.FirstOrDefaultAsync(
-                    s => s.Id == request.FromStoreId && s.Type == StoreType.Sub && s.IsActive, cancellationToken)
-                ?? throw new BadRequestException("Sub-store does not exist or is inactive.");
+                    s => s.Id == request.FromStoreId && (s.Type == StoreType.Sub || s.Type == StoreType.Project) && s.IsActive, cancellationToken)
+                ?? throw new BadRequestException("Sub-store or project does not exist or is inactive.");
         }
 
-        private async Task EnsureRecipientAsync(SaveTransferCommand request, CancellationToken cancellationToken)
+        private async Task EnsureRecipientAsync(SaveTransferCommand request, Store from, CancellationToken cancellationToken)
         {
             if (request.Type == DocumentType.StockIssue)
             {
                 if (!await _context.Stores.AnyAsync(s => s.Id == request.ToStoreId && s.Type == StoreType.Sub && s.IsActive, cancellationToken))
                     throw new BadRequestException("Recipient sub-store does not exist or is inactive.");
+                if (await _context.Stores.AnyAsync(s => s.ParentStoreId == request.ToStoreId && s.IsActive, cancellationToken))
+                    throw new BadRequestException("This sub-store is divided into zones; issue to one of its zones.");
+            }
+            else if (from.Type == StoreType.Project)
+            {
+                // Project stock goes only to the people assigned to the project.
+                if (request.RecipientUserId == null ||
+                    !await _context.ProjectMembers.AnyAsync(m => m.StoreId == from.Id && m.UserId == request.RecipientUserId && m.User.IsActive, cancellationToken))
+                    throw new BadRequestException("Project stock can be given only to an active member of the project.");
             }
             else if (request.RecipientUserId != null)
             {

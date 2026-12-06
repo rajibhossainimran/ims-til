@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IMS.Application.Features.Inventory
 {
-    /// <summary>Turns an approved purchase into Main Store stock: one lot per line.</summary>
+    /// <summary>Turns an approved purchase into stock, one lot per line: in the Main Store, or in its project's store.</summary>
     public class PurchaseStockPoster
     {
         private readonly IApplicationDbContext _context;
@@ -21,7 +21,9 @@ namespace IMS.Application.Features.Inventory
 
         public async Task PostAsync(Purchase purchase, CancellationToken cancellationToken)
         {
-            var main = await _context.Stores.SingleAsync(s => s.Type == StoreType.Main, cancellationToken);
+            var main = purchase.ProjectStoreId != null
+                ? await _context.Stores.SingleAsync(s => s.Id == purchase.ProjectStoreId && s.Type == StoreType.Project, cancellationToken)
+                : await _context.Stores.SingleAsync(s => s.Type == StoreType.Main, cancellationToken);
             var lines = await _context.PurchaseItems
                 .Where(i => i.PurchaseId == purchase.Id)
                 .OrderBy(i => i.Id)

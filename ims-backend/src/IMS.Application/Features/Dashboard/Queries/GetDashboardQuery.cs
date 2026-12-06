@@ -111,7 +111,8 @@ namespace IMS.Application.Features.Dashboard.Queries
             var dto = new DashboardDto
             {
                 Stores = await _context.Stores.AsNoTracking()
-                    .Where(s => s.IsActive && (s.Type == StoreType.Main ? seesMain
+                    // Project stock is kept apart from the stores and is shown on the Projects page only.
+                    .Where(s => s.IsActive && s.Type != StoreType.Project && (s.Type == StoreType.Main ? seesMain
                         : seesAll || (seesOwn && _context.UserStores.Any(u => u.UserId == userId && u.StoreId == s.Id))))
                     .OrderBy(s => s.Type).ThenBy(s => s.Name)
                     .Select(s => new StoreStockDto

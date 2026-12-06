@@ -33,13 +33,18 @@ export const DepartmentsPage = () => (
 )
 
 export function StoresPage() {
-  const { departments } = useLookups()
+  const { departments, stores } = useLookups()
+  // Only a top-level sub-store can have zones.
+  const groups = stores.filter((s) => s.type === 'Sub' && !s.parentStoreId)
   return (
-    <MasterPage<Base & { type: StoreType; departmentName: string | null }> title="Stores" singular="Sub-store" url="/stores" module="ORGANIZATION"
-      description="There is one main store. Add as many sub-stores as you need."
-      columns={[code, name, { header: 'Type', cell: (r) => <Badge tone={r.type === 'Main' ? 'brand' : 'neutral'}>{r.type === 'Main' ? 'Main store' : 'Sub-store'}</Badge> },
+    <MasterPage<Base & { type: StoreType; departmentName: string | null; parentStoreId: number | null; parentStoreName: string | null; zoneCount: number }>
+      title="Stores" singular="Sub-store" url="/stores" module="ORGANIZATION"
+      description="There is one main store. Add as many sub-stores as you need. To divide a sub-store into zones (like Dhaka Cantonment), add each zone as a sub-store and choose the sub-store it belongs to. Stock is then issued to the zones, not to the sub-store itself."
+      columns={[code, { header: 'Name', cell: (r) => <><span className="font-semibold text-ink">{r.name}</span>{r.parentStoreName && <span className="block text-xs text-muted">Zone of {r.parentStoreName}</span>}</> },
+        { header: 'Type', cell: (r) => <Badge tone={r.type === 'Main' ? 'brand' : r.zoneCount > 0 ? 'transit' : 'neutral'}>{r.type === 'Main' ? 'Main store' : r.parentStoreId ? 'Zone' : r.zoneCount > 0 ? `${r.zoneCount} zones` : 'Sub-store'}</Badge> },
         { header: 'Department', cell: (r) => r.departmentName ?? '-' }, active]}
-      fields={[codeField, nameField, { name: 'departmentId', label: 'Department', type: 'select', options: departments, full: true }]} />
+      fields={[codeField, nameField, { name: 'departmentId', label: 'Department', type: 'select', options: departments, full: true },
+        { name: 'parentStoreId', label: 'Zone of', type: 'select', options: groups, full: true, hint: 'Leave empty for an ordinary sub-store. New zones get the users of their sub-store.' }]} />
   )
 }
 

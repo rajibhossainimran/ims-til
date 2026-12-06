@@ -93,9 +93,10 @@ namespace IMS.Application.Features.Reports.Queries
                 .GroupBy(e => new { e.Lot.ItemId, e.MovementType })
                 .Select(g => new { g.Key.ItemId, g.Key.MovementType, Quantity = g.Sum(e => e.Quantity), Value = g.Sum(e => e.Quantity * e.Lot.UnitCost) })
                 .ToListAsync(cancellationToken);
+            // A zone is counted in the column of the sub-store it belongs to (the zones of Dhaka Cantonment under Dhaka Cantonment).
             var issued = await ledger.Where(e => e.PostedAt >= start && e.MovementType == StockMovementType.IssueOut)
                 .Join(_context.StockTransferItems, e => e.SourceLineId, i => i.Id,
-                    (e, i) => new { e.Lot.ItemId, StoreId = i.Transfer.ToStoreId!.Value, e.Quantity })
+                    (e, i) => new { e.Lot.ItemId, StoreId = i.Transfer.ToStore!.ParentStoreId ?? i.Transfer.ToStoreId!.Value, e.Quantity })
                 .GroupBy(x => new { x.ItemId, x.StoreId })
                 .Select(g => new { g.Key.ItemId, g.Key.StoreId, Quantity = -g.Sum(x => x.Quantity) })
                 .ToListAsync(cancellationToken);
@@ -106,7 +107,7 @@ namespace IMS.Application.Features.Reports.Queries
                 .ToListAsync(cancellationToken);
             var storeIds = issued.Select(i => i.StoreId).Distinct().ToList();
             var stores = await _context.Stores.AsNoTracking()
-                .Where(s => s.Type == StoreType.Sub && (s.IsActive || storeIds.Contains(s.Id)))
+                .Where(s => s.Type == StoreType.Sub && s.ParentStoreId == null && (s.IsActive || storeIds.Contains(s.Id)))
                 .OrderBy(s => s.Name)
                 .Select(s => new ReportStoreDto { Id = s.Id, Name = s.Name })
                 .ToListAsync(cancellationToken);

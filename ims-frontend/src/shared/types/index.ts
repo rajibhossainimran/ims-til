@@ -11,7 +11,7 @@ export interface Named {
 }
 
 export type TrackingMode = 'None' | 'Batch' | 'Serial'
-export type StoreType = 'Main' | 'Sub'
+export type StoreType = 'Main' | 'Sub' | 'Project'
 export type DocumentType = 'Purchase' | 'StockIssue' | 'Distribution'
 export type ApprovalAction = 'Submitted' | 'Approved' | 'Returned' | 'Rejected'
 

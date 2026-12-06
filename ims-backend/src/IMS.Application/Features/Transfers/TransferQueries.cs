@@ -46,6 +46,9 @@ namespace IMS.Application.Features.Transfers
         public long? FromStoreId { get; set; }
         public long? ToStoreId { get; set; }
         public string? Search { get; set; }
+
+        /// <summary>true: only vouchers from a project store; false: none of them. Empty: all.</summary>
+        public bool? Project { get; set; }
     }
 
     public class GetTransfersQueryValidator : PagedQueryValidator<GetTransfersQuery>
@@ -67,6 +70,7 @@ namespace IMS.Application.Features.Transfers
             if (request.Status != null) query = query.Where(t => t.Status == request.Status);
             if (request.FromStoreId != null) query = query.Where(t => t.FromStoreId == request.FromStoreId);
             if (request.ToStoreId != null) query = query.Where(t => t.ToStoreId == request.ToStoreId);
+            if (request.Project != null) query = query.Where(t => (t.FromStore.Type == StoreType.Project) == request.Project);
             if (!string.IsNullOrWhiteSpace(request.Search))
             {
                 var search = request.Search.Trim().ToLower();
@@ -333,11 +337,12 @@ namespace IMS.Application.Features.Transfers
         {
             await _access.EnsureAsync(PermissionModules.Shortage, PermissionActions.View);
             var viewAll = await _access.HasAsync(PermissionModules.SubStore, PermissionActions.ViewAll);
+            var seesProjects = await _access.HasAsync(PermissionModules.Project, PermissionActions.View);
             var userId = _access.UserId;
 
             return await _context.ReceiptItems.AsNoTracking()
                 .Where(r => r.ShortQuantity > 0 && (!request.OpenOnly || r.ResolvedShortQuantity < r.ShortQuantity))
-                .Where(r => viewAll || r.Receipt.Transfer.FromStore.Type == StoreType.Main ||
+                .Where(r => (r.Receipt.Transfer.FromStore.Type == StoreType.Project ? seesProjects : viewAll) || r.Receipt.Transfer.FromStore.Type == StoreType.Main ||
                     _context.UserStores.Any(u => u.UserId == userId && u.StoreId == r.Receipt.Transfer.FromStoreId))
                 .OrderByDescending(r => r.Id)
                 .Select(r => new ShortageDto
@@ -395,12 +400,13 @@ namespace IMS.Application.Features.Transfers
         {
             await _access.EnsureAsync(PermissionModules.DamagedStock, PermissionActions.View);
             var viewAll = await _access.HasAsync(PermissionModules.SubStore, PermissionActions.ViewAll);
+            var seesProjects = await _access.HasAsync(PermissionModules.Project, PermissionActions.View);
             var userId = _access.UserId;
 
             return await _context.StockBalances.AsNoTracking()
                 .Where(b => b.Condition == StockCondition.Damaged && b.Quantity > 0)
                 .Where(b => request.StoreId == null || b.StoreId == request.StoreId)
-                .Where(b => viewAll || b.Store.Type == StoreType.Main ||
+                .Where(b => (b.Store.Type == StoreType.Project ? seesProjects : viewAll) || b.Store.Type == StoreType.Main ||
                     _context.UserStores.Any(u => u.UserId == userId && u.StoreId == b.StoreId))
                 .OrderBy(b => b.Store.Name).ThenBy(b => b.Lot.Item.Name).ThenBy(b => b.LotId)
                 .Select(b => new DamagedStockDto

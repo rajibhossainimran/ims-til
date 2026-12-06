@@ -1,34 +1,38 @@
 import { useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { Badge, Card, CategoryBadge, Empty, Loaded, PageHeader } from '@/components/ui/display'
 import { Field, Input, Picker, Select, Textarea } from '@/components/ui/form'
-import { useAction, useGet, useLookups } from '@/hooks/useApi'
+import { issuableStores, storeLabel, useAction, useGet, useLookups } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
 import { cn, fmtDate, fmtMoney, fmtPrice, fmtQty } from '@/shared/lib/utils'
-import { kinds, type Kind } from '../config'
+import { kindOf, type Kind } from '../config'
 import type { AvailableLot, Transfer } from '../types'
 
 interface Line { lotId: number; quantity: string; serials: string[] }
 
-export function TransferFormPage({ kind }: { kind: Kind }) {
+export function TransferFormPage({ kind, project: forProject = false }: { kind: Kind; project?: boolean }) {
   const { id } = useParams()
-  const query = useGet<Transfer>(id ? `${kinds[kind].api}/${id}` : null)
-  if (!id) return <TransferForm kind={kind} />
-  return <Loaded query={query}>{(t) => <TransferForm key={t.id} kind={kind} transfer={t} />}</Loaded>
+  const query = useGet<Transfer>(id ? `${kindOf(kind).api}/${id}` : null)
+  if (!id) return <TransferForm kind={kind} forProject={forProject} />
+  return <Loaded query={query}>{(t) => <TransferForm key={t.id} kind={kind} forProject={forProject} transfer={t} />}</Loaded>
 }
 
-function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
-  const k = kinds[kind]
+function TransferForm({ kind, forProject, transfer }: { kind: Kind; forProject: boolean; transfer?: Transfer }) {
+  const k = kindOf(kind, forProject)
+  const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { user } = usePermissions()
+  const { user, can } = usePermissions()
   const { stores, users, departments } = useLookups()
-  const subs = stores.filter((s) => s.type === 'Sub')
-  const mine = subs.filter((s) => user?.isSuperAdmin || user?.storeIds.includes(s.id))
+  const subs = issuableStores(stores)
+  // A distribution leaves an assigned sub-store; a project distribution leaves a project.
+  const mine = forProject
+    ? stores.filter((s) => s.type === 'Project' && can('PROJECT'))
+    : stores.filter((s) => s.type === 'Sub' && (user?.isSuperAdmin || user?.storeIds.includes(s.id)))
   const [version] = useState(transfer?.version)
-  const [fromStoreId, setFromStoreId] = useState<number | null>(transfer?.fromStoreId ?? null)
+  const [fromStoreId, setFromStoreId] = useState<number | null>(transfer?.fromStoreId ?? (Number(params.get('from')) || null))
   const [toStoreId, setToStoreId] = useState<number | null>(transfer?.toStoreId ?? null)
   const [recipientType, setRecipientType] = useState<'user' | 'department'>(transfer?.recipientDepartmentId ? 'department' : 'user')
   const [recipientId, setRecipientId] = useState<number | null>(transfer?.recipientUserId ?? transfer?.recipientDepartmentId ?? null)
@@ -39,6 +43,8 @@ function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
   const [itemId, setItemId] = useState<number | null>(null)
 
   const from = kind === 'issue' ? null : (fromStoreId ?? (mine.length === 1 ? mine[0].id : null))
+  const project = stores.find((s) => s.id === from && s.type === 'Project')
+  const receiverType = project ? 'user' : recipientType
   const lotsQuery = useGet<AvailableLot[]>(kind === 'issue' || from ? `${k.api}/available-lots` : null, { fromStoreId: from })
   const lots = useMemo(() => lotsQuery.data ?? [], [lotsQuery.data])
   const lotOf = (lotId: number) => lots.find((l) => l.lotId === lotId)
@@ -58,13 +64,14 @@ function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
   }
   const needsApproval = kind === 'issue' && chosen.some((l) => lotOf(l.lotId)?.requiresApproval)
   const activeLines = needsApproval ? chosen.filter((l) => lotOf(l.lotId)?.requiresApproval).length : 0
-  const invalid = chosen.some((l) => problem(l)) || chosen.length === 0 || (kind === 'issue' ? !toStoreId : !from || !recipientId) || (needsApproval && !approverId)
+  const recipientOk = !project || (recipientId !== null && project.memberIds.includes(recipientId))
+  const invalid = chosen.some((l) => problem(l)) || chosen.length === 0 || (kind === 'issue' ? !toStoreId : !from || !recipientId || !recipientOk) || (needsApproval && !approverId)
   const value = chosen.reduce((sum, l) => sum + Number(l.quantity) * (lotOf(l.lotId)?.unitCost ?? 0), 0)
 
   const save = useAction(() => {
     const body = {
       version, remarks,
-      ...(kind === 'issue' ? { toStoreId, approverId: needsApproval ? approverId : null } : { fromStoreId: from, recipientUserId: recipientType === 'user' ? recipientId : null, recipientDepartmentId: recipientType === 'department' ? recipientId : null }),
+      ...(kind === 'issue' ? { toStoreId, approverId: needsApproval ? approverId : null } : { fromStoreId: from, recipientUserId: receiverType === 'user' ? recipientId : null, recipientDepartmentId: receiverType === 'department' ? recipientId : null }),
       items: chosen.map((l) => ({ lotId: l.lotId, quantity: Number(l.quantity), serialNumbers: l.serials })),
     }
     return transfer ? api.put(`${k.api}/${transfer.id}`, body).then(() => transfer.id) : api.post<number>(k.api, body)
@@ -81,16 +88,18 @@ function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
         <div className="grid gap-4 md:grid-cols-3">
           {kind === 'issue' ? <>
             <Field label="From"><Input value={stores.find((s) => s.type === 'Main')?.name ?? ''} disabled /></Field>
-            <Field group label="To sub-store" required><Picker label="To sub-store" value={toStoreId} onChange={setToStoreId} options={subs.map((s) => ({ value: s.id, label: s.name, hint: s.code }))} /></Field>
+            <Field group label="To sub-store" required><Picker label="To sub-store" value={toStoreId} onChange={setToStoreId} options={subs.map((s) => ({ value: s.id, label: storeLabel(stores, s), hint: s.code }))} /></Field>
           </> : <>
-            <Field group label="From sub-store" required hint={mine.length === 0 ? 'You are not assigned to a sub-store' : undefined}>
-              <Picker label="From sub-store" value={from} disabled={mine.length === 0} onChange={(v) => { setFromStoreId(v); setLines([]); setItemId(null) }} options={mine.map((s) => ({ value: s.id, label: s.name, hint: s.code }))} />
+            <Field group label={forProject ? 'From project' : 'From sub-store'} required hint={mine.length === 0 ? (forProject ? 'No project yet. Create one on the Projects page.' : 'You are not assigned to a sub-store') : undefined}>
+              <Picker label={forProject ? 'From project' : 'From sub-store'} value={from} disabled={mine.length === 0} onChange={(v) => { setFromStoreId(v); setLines([]); setItemId(null); setRecipientId(null) }}
+                options={mine.map((s) => ({ value: s.id, label: storeLabel(stores, s), hint: s.type === 'Project' ? 'Project' : s.code }))} />
             </Field>
-            <Field group label="Receiver" required>
+            <Field group label="Receiver" required hint={project ? (project.memberIds.length === 0 ? 'This project has no members yet. Add them on the Projects page.' : 'Project stock goes only to the members of the project.') : undefined}
+              error={!recipientOk ? 'Not a member of this project' : undefined}>
               <div className="flex gap-2">
-                <Select aria-label="Receiver type" className="w-32 shrink-0 sm:w-36" value={recipientType} onChange={(e) => { setRecipientType(e.target.value as 'user'); setRecipientId(null) }}><option value="user">User</option><option value="department">Department</option></Select>
+                <Select aria-label="Receiver type" className="w-32 shrink-0 sm:w-36" value={receiverType} disabled={!!project} onChange={(e) => { setRecipientType(e.target.value as 'user'); setRecipientId(null) }}><option value="user">User</option><option value="department">Department</option></Select>
                 <div className="min-w-0 flex-1"><Picker label="Receiver" value={recipientId} onChange={setRecipientId}
-                  options={recipientType === 'user' ? users.map((u) => ({ value: u.id, label: u.name, hint: u.departmentName ?? undefined })) : departments.map((d) => ({ value: d.id, label: d.name }))} /></div>
+                  options={receiverType === 'user' ? users.filter((u) => !project || project.memberIds.includes(u.id)).map((u) => ({ value: u.id, label: u.name, hint: u.departmentName ?? undefined })) : departments.map((d) => ({ value: d.id, label: d.name }))} /></div>
               </div>
             </Field>
           </>}
@@ -112,7 +121,7 @@ function TransferForm({ kind, transfer }: { kind: Kind; transfer?: Transfer }) {
 
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <Card title="1. Choose the item and batch">
-          {kind === 'distribution' && !from ? <Empty title="Choose the sub-store first" /> : <Loaded query={lotsQuery}>{() => itemOptions.length === 0 ? <Empty title="This store has no stock" /> : <>
+          {kind === 'distribution' && !from ? <Empty title={forProject ? 'Choose the project first' : 'Choose the sub-store first'} /> : <Loaded query={lotsQuery}>{() => itemOptions.length === 0 ? <Empty title="This store has no stock" /> : <>
             <Picker label="Item" placeholder="Search an item in stock" value={itemId} onChange={setItemId} options={itemOptions} clearable />
             {!itemId && <p className="mt-4 text-muted">Choose an item to see its batches. You decide which batch to give from.</p>}
             <ul className="mt-4 space-y-3">

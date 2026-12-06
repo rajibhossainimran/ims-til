@@ -43,11 +43,21 @@ namespace IMS.Application.Features.Transfers
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 
-        /// <summary>The Main Store is guarded by the module permission alone; a sub-store also needs assignment.</summary>
+        /// <summary>
+        /// The Main Store is guarded by the module permission alone, a project by the project permission;
+        /// a sub-store also needs assignment.
+        /// </summary>
         public async Task EnsureCanActOnStoreAsync(long storeId, CancellationToken cancellationToken)
         {
             if ((await _permissions.GetPermissionsAsync(UserId)).IsSuperAdmin) return;
-            if (await _context.Stores.AnyAsync(s => s.Id == storeId && s.Type == StoreType.Main, cancellationToken)) return;
+            var type = await _context.Stores.Where(s => s.Id == storeId).Select(s => (StoreType?)s.Type).FirstOrDefaultAsync(cancellationToken);
+            if (type == StoreType.Main) return;
+            if (type == StoreType.Project)
+            {
+                if (!await HasAsync(PermissionModules.Project, PermissionActions.View))
+                    throw new ForbiddenAccessException("You do not have access to projects.");
+                return;
+            }
             if (!await _context.UserStores.AnyAsync(u => u.UserId == UserId && u.StoreId == storeId, cancellationToken))
                 throw new ForbiddenAccessException("You are not assigned to this store.");
         }
@@ -64,7 +74,9 @@ namespace IMS.Application.Features.Transfers
                 return query;
 
             var userId = UserId;
+            var seesProjects = await HasAsync(PermissionModules.Project, PermissionActions.View);
             return query.Where(t =>
+                (seesProjects && t.FromStore.Type == StoreType.Project) ||
                 _context.UserStores.Any(u => u.UserId == userId && u.StoreId == t.FromStoreId) ||
                 _context.DocumentApprovalSteps.Any(s => s.DocumentType == type && s.DocumentId == t.Id && s.Round == t.Round &&
                     _context.UserRoles.Any(r => r.UserId == userId && r.RoleId == s.RoleId)));

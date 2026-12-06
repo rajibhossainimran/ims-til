@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Badge, Card, Empty, Loaded, PageHeader, Pagination, Table } from '@/components/ui/display'
 import { Checkbox, Input, Picker, SearchInput, Select } from '@/components/ui/form'
-import { useAction, useDebounced, useGet, useLookups } from '@/hooks/useApi'
+import { storeLabel, useAction, useDebounced, useGet, useLookups } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
 import { exportExcel } from '@/shared/lib/export'
@@ -31,7 +31,7 @@ interface LedgerRow {
 function useMyStores() {
   const { can, user } = usePermissions()
   const { stores } = useLookups()
-  return stores.filter((s) => s.type === 'Main' ? can('MAIN_STORE')
+  return stores.filter((s) => s.type === 'Main' ? can('MAIN_STORE') : s.type === 'Project' ? can('PROJECT')
     : can('SUB_STORE', 'VIEW_ALL') || (can('SUB_STORE') && user?.storeIds.includes(s.id)))
 }
 
@@ -46,27 +46,47 @@ export function MainStorePage() {
   )
 }
 
+/**
+ * One tab per sub-store. A sub-store divided into zones (Dhaka Cantonment) holds no stock of its own:
+ * its tab shows a zone dropdown and the stock of the chosen zone.
+ */
 export function SubStoresPage() {
   const [params, setParams] = useSearchParams()
-  const subs = useMyStores().filter((s) => s.type === 'Sub')
-  const current = subs.find((s) => String(s.id) === params.get('store')) ?? subs[0]
+  const { stores } = useLookups()
+  const mine = useMyStores().filter((s) => s.type === 'Sub')
+  const tabs = stores.filter((s) => s.type === 'Sub' && !s.parentStoreId && mine.some((m) => m.id === s.id || m.parentStoreId === s.id))
+  const current = tabs.find((s) => String(s.id) === params.get('store')) ?? tabs[0]
+  const isGroup = !!current && stores.some((z) => z.parentStoreId === current.id)
+  const zones = isGroup ? mine.filter((z) => z.parentStoreId === current.id).sort((a, b) => a.code.localeCompare(b.code)) : []
+  const zone = zones.find((z) => String(z.id) === params.get('zone')) ?? zones[0]
+  const shown = isGroup ? zone : current
   return (
     <>
-      <PageHeader title="Sub-stores" description="Stock of each sub-store, item by item." />
+      <PageHeader title="Sub-stores" description="Stock of each sub-store, item by item. A sub-store divided into zones shows the stock of the zone you choose." />
       {!current ? <Card><Empty title="No sub-store to show">You are not assigned to a sub-store, or none has been created yet.</Empty></Card> : <>
-        <div className="no-print mb-4 flex flex-wrap gap-2">
-          {subs.map((s) => (
+        <div className="no-print mb-4 flex flex-wrap items-center gap-2">
+          {tabs.map((s) => (
             <button key={s.id} type="button" aria-pressed={s.id === current.id} onClick={() => setParams({ store: String(s.id) })}
               className={cn('rounded-lg border px-4 py-2 font-semibold', s.id === current.id ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink hover:border-brand')}>{s.name}</button>
           ))}
         </div>
-        <StoreStock key={current.id} storeId={current.id} storeName={current.name} />
+        {isGroup && zones.length > 0 && (
+          <div className="no-print mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3">
+            <label htmlFor="zone" className="font-semibold text-ink">{current.name} zone</label>
+            <Select id="zone" className="w-full sm:w-96" value={zone?.id ?? ''} onChange={(e) => setParams({ store: String(current.id), zone: e.target.value })}>
+              {zones.map((z, n) => <option key={z.id} value={z.id}>{n + 1}. {z.name}</option>)}
+            </Select>
+            <span className="text-[13px] text-muted">{zones.length} zones. Stock is issued to and returned from each zone separately.</span>
+          </div>
+        )}
+        {!shown ? <Card><Empty title="No zone to show">You are not assigned to any zone of {current.name}.</Empty></Card>
+          : <StoreStock key={shown.id} storeId={shown.id} storeName={storeLabel(stores, shown)} />}
       </>}
     </>
   )
 }
 
-function StoreStock({ storeId, storeName, isMain }: { storeId: number; storeName: string; isMain?: boolean }) {
+export function StoreStock({ storeId, storeName, isMain }: { storeId: number; storeName: string; isMain?: boolean }) {
   const [params] = useSearchParams()
   const { categories } = useLookups()
   const [search, setSearch] = useState('')
@@ -193,7 +213,7 @@ const movementTypes = ['Opening', 'PurchaseIn', 'IssueOut', 'DistributionOut', '
 export function LedgerPage() {
   const [params, setParams] = useSearchParams()
   const stores = useMyStores()
-  const { items } = useLookups()
+  const { items, stores: all } = useLookups()
   const storeId = Number(params.get('store')) || stores[0]?.id
   const [page, setPage] = useState(1)
   const [movementType, setMovementType] = useState('')
@@ -205,7 +225,8 @@ export function LedgerPage() {
   const dayAfter = (date: string) => { const d = new Date(`${date}T00:00:00`); d.setDate(d.getDate() + 1); return d.toISOString() }
   const filters = { itemId, movementType, from: from && new Date(`${from}T00:00:00`).toISOString(), to: to && dayAfter(to) }
   const query = useGet<Paged<LedgerRow>>(storeId ? `/stores/${storeId}/ledger` : null, { ...filters, pageNumber: page })
-  const storeName = stores.find((s) => s.id === storeId)?.name ?? ''
+  const current = stores.find((s) => s.id === storeId)
+  const storeName = current ? storeLabel(all, current) : ''
   const exportAll = useAction(async () => {
     const rows: LedgerRow[] = []
     for (let n = 1, total = 1; n <= total; n++) {
@@ -228,7 +249,7 @@ export function LedgerPage() {
       <PrintHeader title="Stock ledger" subtitle={storeName} />
       <Card flush title={
         <div className="filters no-print flex flex-wrap gap-2 font-normal">
-          <Select aria-label="Store" className="filter-wide w-44" value={storeId ?? ''} onChange={(e) => set('store', e.target.value)}>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
+          <Select aria-label="Store" className="filter-wide w-44" value={storeId ?? ''} onChange={(e) => set('store', e.target.value)}>{stores.map((s) => <option key={s.id} value={s.id}>{storeLabel(all, s)}{s.type === 'Project' ? ' (project)' : ''}</option>)}</Select>
           <div className="filter-wide w-64 text-sm"><Picker label="Item" placeholder="All items" clearable value={itemId ? Number(itemId) : null} onChange={(v) => set('item', v ? String(v) : '')}
             options={items.map((i) => ({ value: i.id, label: i.name, hint: i.sku }))} /></div>
           <Select aria-label="Movement" className="filter-wide w-44" value={movementType} onChange={(e) => { setMovementType(e.target.value); setPage(1) }}><option value="">All movements</option>{movementTypes.map((m) => <option key={m} value={m}>{humanize(m)}</option>)}</Select>

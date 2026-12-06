@@ -32,6 +32,7 @@ namespace IMS.Infrastructure.Identity
             {
                 null => false,
                 { Type: StoreType.Main } => Has(PermissionModules.MainStore, PermissionActions.View),
+                { Type: StoreType.Project } => Has(PermissionModules.Project, PermissionActions.View),
                 _ => Has(PermissionModules.SubStore, PermissionActions.ViewAll) ||
                      (Has(PermissionModules.SubStore, PermissionActions.View) &&
                       await _context.UserStores.AnyAsync(u => u.UserId == userId && u.StoreId == storeId, cancellationToken))

@@ -92,7 +92,8 @@ namespace IMS.Application.Features.Returns
         public static readonly IReadOnlyDictionary<StoreType, ReturnSource[]> Allowed = new Dictionary<StoreType, ReturnSource[]>
         {
             [StoreType.Main] = [ReturnSource.SubStore, ReturnSource.User, ReturnSource.Department],
-            [StoreType.Sub] = [ReturnSource.User, ReturnSource.Department, ReturnSource.External]
+            [StoreType.Sub] = [ReturnSource.User, ReturnSource.Department, ReturnSource.External],
+            [StoreType.Project] = [ReturnSource.User]
         };
 
         public Task<long> Handle(CreateStockReturnCommand request, CancellationToken cancellationToken) =>
@@ -108,9 +109,15 @@ namespace IMS.Application.Features.Returns
             if (store.Type == StoreType.Main) await _access.EnsureAsync(PermissionModules.MainStore, PermissionActions.View);
             await _access.EnsureCanActOnStoreAsync(store.Id, cancellationToken);
             if (!Allowed[store.Type].Contains(request.Source))
-                throw new BadRequestException(store.Type == StoreType.Main
-                    ? "The Main Store takes returns from a sub-store, a user or a department."
-                    : "A sub-store takes returns from a user, a department or someone outside.");
+                throw new BadRequestException(store.Type switch
+                {
+                    StoreType.Main => "The Main Store takes returns from a sub-store, a user or a department.",
+                    StoreType.Project => "A project takes returns from its members only.",
+                    _ => "A sub-store takes returns from a user, a department or someone outside."
+                });
+            if (store.Type == StoreType.Project &&
+                !await _context.ProjectMembers.AnyAsync(m => m.StoreId == store.Id && m.UserId == request.SourceUserId, cancellationToken))
+                throw new BadRequestException("Choose a member of the project.");
 
             var stockReturn = new StockReturn
             {
@@ -307,9 +314,11 @@ namespace IMS.Application.Features.Returns
             await access.EnsureAsync(PermissionModules.StockReturn, PermissionActions.View);
             var query = context.StockReturns.AsNoTracking();
             var granted = await permissions.GetPermissionsAsync(access.UserId);
-            if (granted.Allows(PermissionCatalog.Code(PermissionModules.SubStore, PermissionActions.ViewAll))) return query;
+            var seesProjects = granted.Allows(PermissionCatalog.Code(PermissionModules.Project, PermissionActions.View));
+            if (granted.Allows(PermissionCatalog.Code(PermissionModules.SubStore, PermissionActions.ViewAll)))
+                return seesProjects ? query : query.Where(r => r.Store.Type != StoreType.Project);
             var userId = access.UserId;
-            return query.Where(r => r.Store.Type == StoreType.Main ||
+            return query.Where(r => r.Store.Type == StoreType.Main || (seesProjects && r.Store.Type == StoreType.Project) ||
                 context.UserStores.Any(u => u.UserId == userId && (u.StoreId == r.StoreId || u.StoreId == r.SourceStoreId)));
         }
     }

@@ -35,6 +35,12 @@ namespace IMS.Application.Features.Lookups
     {
         public string Code { get; set; } = string.Empty;
         public StoreType Type { get; set; }
+
+        /// <summary>Set for a zone: the sub-store it belongs to.</summary>
+        public long? ParentStoreId { get; set; }
+
+        /// <summary>Projects only: the users its stock may be given to.</summary>
+        public List<long> MemberIds { get; set; } = new();
     }
 
     public class UserLookupDto : NamedLookupDto
@@ -107,7 +113,11 @@ namespace IMS.Application.Features.Lookups
             {
                 Items = items.Select(r => r.Item).ToList(),
                 Stores = await _context.Stores.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.Type).ThenBy(s => s.Name)
-                    .Select(s => new StoreLookupDto { Id = s.Id, Name = s.Name, Code = s.Code, Type = s.Type }).ToListAsync(cancellationToken),
+                    .Select(s => new StoreLookupDto
+                    {
+                        Id = s.Id, Name = s.Name, Code = s.Code, Type = s.Type, ParentStoreId = s.ParentStoreId,
+                        MemberIds = s.Members.Select(m => m.UserId).ToList()
+                    }).ToListAsync(cancellationToken),
                 Departments = await _context.Departments.AsNoTracking().Where(d => d.IsActive).OrderBy(d => d.Name)
                     .Select(d => new NamedLookupDto { Id = d.Id, Name = d.Name }).ToListAsync(cancellationToken),
                 Users = await _context.Users.AsNoTracking().Where(u => u.IsActive).OrderBy(u => u.Username)

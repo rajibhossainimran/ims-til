@@ -5,8 +5,8 @@ export const sourceLabels: Record<ReturnSource, string> = {
 }
 
 /** The Main Store takes back from sub-stores and people; a sub-store from people and from outside. */
-export const sourcesFor = (storeType: 'Main' | 'Sub'): ReturnSource[] =>
-  storeType === 'Main' ? ['SubStore', 'User', 'Department'] : ['User', 'Department', 'External']
+export const sourcesFor = (storeType: 'Main' | 'Sub' | 'Project'): ReturnSource[] =>
+  storeType === 'Main' ? ['SubStore', 'User', 'Department'] : storeType === 'Project' ? ['User'] : ['User', 'Department', 'External']
 
 export interface ReturnRow {
   id: number; returnNo: string; storeId: number; storeName: string; source: ReturnSource; sourceText: string

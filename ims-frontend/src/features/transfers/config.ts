@@ -12,3 +12,11 @@ export const kinds = {
   },
 } as const
 export type Kind = keyof typeof kinds
+
+/** Project stock goes out on the same distribution voucher, kept on its own page. */
+export const projectDistribution = {
+  ...kinds.distribution,
+  title: 'Project distribution', plural: 'Project distributions', route: R.PROJECT_DISTRIBUTIONS,
+  description: 'Project stock to the members of the project. The receiver confirms what arrived.',
+}
+export const kindOf = (kind: Kind, project = false) => (project ? projectDistribution : kinds[kind])

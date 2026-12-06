@@ -818,6 +818,21 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.ToTable("departments", (string)null);
                 });
 
+            modelBuilder.Entity("IMS.Domain.Entities.Organization.ProjectMember", b =>
+                {
+                    b.Property<long>("StoreId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("StoreId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("project_members", (string)null);
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Organization.Store", b =>
                 {
                     b.Property<long>("Id")
@@ -848,6 +863,9 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<long?>("ParentStoreId")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("Type")
                         .HasColumnType("integer");
 
@@ -863,6 +881,8 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("DepartmentId");
+
+                    b.HasIndex("ParentStoreId");
 
                     b.HasIndex("Type")
                         .IsUnique()
@@ -923,6 +943,9 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Property<long?>("LastEditedBy")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("ProjectStoreId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateOnly>("PurchaseDate")
                         .HasColumnType("date");
 
@@ -962,6 +985,8 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ProjectStoreId");
 
                     b.HasIndex("ReferenceNo")
                         .IsUnique();
@@ -1788,6 +1813,25 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Navigation("PurchaseItem");
                 });
 
+            modelBuilder.Entity("IMS.Domain.Entities.Organization.ProjectMember", b =>
+                {
+                    b.HasOne("IMS.Domain.Entities.Organization.Store", "Store")
+                        .WithMany("Members")
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("IMS.Domain.Entities.Identity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Store");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Organization.Store", b =>
                 {
                     b.HasOne("IMS.Domain.Entities.Organization.Department", "Department")
@@ -1795,7 +1839,14 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("IMS.Domain.Entities.Organization.Store", "ParentStore")
+                        .WithMany("Zones")
+                        .HasForeignKey("ParentStoreId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Department");
+
+                    b.Navigation("ParentStore");
                 });
 
             modelBuilder.Entity("IMS.Domain.Entities.Organization.UserStore", b =>
@@ -1819,11 +1870,18 @@ namespace IMS.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("IMS.Domain.Entities.Purchasing.Purchase", b =>
                 {
+                    b.HasOne("IMS.Domain.Entities.Organization.Store", "ProjectStore")
+                        .WithMany()
+                        .HasForeignKey("ProjectStoreId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("IMS.Domain.Entities.Purchasing.Supplier", "Supplier")
                         .WithMany()
                         .HasForeignKey("SupplierId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("ProjectStore");
 
                     b.Navigation("Supplier");
                 });
@@ -2080,6 +2138,13 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Navigation("UserRoles");
 
                     b.Navigation("UserStores");
+                });
+
+            modelBuilder.Entity("IMS.Domain.Entities.Organization.Store", b =>
+                {
+                    b.Navigation("Members");
+
+                    b.Navigation("Zones");
                 });
 
             modelBuilder.Entity("IMS.Domain.Entities.Purchasing.Purchase", b =>

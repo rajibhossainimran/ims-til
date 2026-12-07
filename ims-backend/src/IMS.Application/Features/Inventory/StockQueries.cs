@@ -28,7 +28,7 @@ namespace IMS.Application.Features.Inventory
         public GetStoreStockQueryValidator()
         {
             RuleFor(x => x.PageNumber).InclusiveBetween(1, 1_000_000);
-            RuleFor(x => x.PageSize).InclusiveBetween(1, 200);
+            RuleFor(x => x.PageSize).InclusiveBetween(1, 500);
         }
     }
 
@@ -203,7 +203,7 @@ namespace IMS.Application.Features.Inventory
         public GetStockLedgerQueryValidator()
         {
             RuleFor(x => x.PageNumber).InclusiveBetween(1, 1_000_000);
-            RuleFor(x => x.PageSize).InclusiveBetween(1, 200);
+            RuleFor(x => x.PageSize).InclusiveBetween(1, 500);
         }
     }
 
@@ -278,11 +278,64 @@ namespace IMS.Application.Features.Inventory
                             ? _context.StockReturnItems.Where(i => i.Id == e.SourceLineId).Select(i => i.Return.Store.Name).FirstOrDefault()
                         : null,
                     DocumentNo = e.DocumentNo,
+                    SourceLineId = e.SourceLineId,
+                    PurchaseId = e.Lot.PurchaseItem != null ? e.Lot.PurchaseItem.PurchaseId : null,
+                    ForProject = e.Lot.PurchaseItem != null && e.Lot.PurchaseItem.Purchase.ProjectStoreId != null,
                     PostedByName = _context.Users.Where(u => u.Id == e.PostedBy).Select(u => u.FullName ?? u.Username).FirstOrDefault(),
                     Remarks = e.Remarks
                 })
                 .ToListAsync(cancellationToken);
+            await LinkDocumentsAsync(entries, cancellationToken);
             return new PaginatedList<StockLedgerDto>(entries, total, request.PageNumber, request.PageSize);
+        }
+
+        private static readonly StockMovementType[] SentOut =
+            [StockMovementType.IssueOut, StockMovementType.DistributionOut, StockMovementType.Reserved, StockMovementType.ReservationReleased];
+        private static readonly StockMovementType[] Received = [StockMovementType.ReceiptIn, StockMovementType.DamagedIn];
+        private static readonly StockMovementType[] Settled = [StockMovementType.ShortageDelivered, StockMovementType.ShortageReturned];
+        private static readonly StockMovementType[] Returned = [StockMovementType.ReturnIn, StockMovementType.ReturnOut];
+
+        /// <summary>Which page each entry's document opens on, looked up once for the whole page of entries.</summary>
+        private async Task LinkDocumentsAsync(List<StockLedgerDto> entries, CancellationToken cancellationToken)
+        {
+            List<long> Lines(StockMovementType[] types) => entries.Where(e => types.Contains(e.MovementType)).Select(e => e.SourceLineId).Distinct().ToList();
+            var sent = Lines(SentOut);
+            var received = Lines(Received);
+            var settled = Lines(Settled);
+            var returned = Lines(Returned);
+
+            var sentTo = await _context.StockTransferItems.AsNoTracking().Where(i => sent.Contains(i.Id))
+                .Select(i => new { i.Id, i.TransferId, i.Transfer.Type, Project = i.Transfer.FromStore.Type == StoreType.Project })
+                .ToDictionaryAsync(i => i.Id, cancellationToken);
+            // Projected first: the dictionary is built in memory, where the related rows are not loaded.
+            var receivedOn = await _context.ReceiptItems.AsNoTracking().Where(i => received.Contains(i.Id))
+                .Select(i => new { i.Id, i.TransferItem.TransferId })
+                .ToDictionaryAsync(i => i.Id, i => i.TransferId, cancellationToken);
+            var settledOn = await _context.ShortageResolutions.AsNoTracking().Where(r => settled.Contains(r.Id))
+                .Select(r => new { r.Id, r.ReceiptItem.TransferItem.TransferId, r.ReceiptItem.TransferItem.Transfer.Type,
+                    Project = r.ReceiptItem.TransferItem.Transfer.FromStore.Type == StoreType.Project })
+                .ToDictionaryAsync(r => r.Id, cancellationToken);
+            var returnedOn = await _context.StockReturnItems.AsNoTracking().Where(i => returned.Contains(i.Id))
+                .Select(i => new { i.Id, i.ReturnId })
+                .ToDictionaryAsync(i => i.Id, i => i.ReturnId, cancellationToken);
+
+            static string Voucher(DocumentType type, bool project) =>
+                type == DocumentType.StockIssue ? "issue" : project ? "projectDistribution" : "distribution";
+
+            foreach (var e in entries)
+            {
+                (e.DocumentKind, e.DocumentId) = e.MovementType switch
+                {
+                    StockMovementType.PurchaseIn when e.PurchaseId != null => (e.ForProject ? "projectPurchase" : "purchase", e.PurchaseId),
+                    _ when SentOut.Contains(e.MovementType) && sentTo.TryGetValue(e.SourceLineId, out var t) => (Voucher(t.Type, t.Project), t.TransferId),
+                    _ when Received.Contains(e.MovementType) && receivedOn.TryGetValue(e.SourceLineId, out var transferId) => ("receipt", transferId),
+                    // Short goods delivered later arrive at the receiver; short goods sent back return to the sender.
+                    StockMovementType.ShortageDelivered when settledOn.TryGetValue(e.SourceLineId, out var s) => ("receipt", s.TransferId),
+                    StockMovementType.ShortageReturned when settledOn.TryGetValue(e.SourceLineId, out var s) => (Voucher(s.Type, s.Project), s.TransferId),
+                    _ when Returned.Contains(e.MovementType) && returnedOn.TryGetValue(e.SourceLineId, out var returnId) => ("return", returnId),
+                    _ => ((string?)null, (long?)null)
+                };
+            }
         }
     }
 

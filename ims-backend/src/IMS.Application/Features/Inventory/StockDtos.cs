@@ -79,7 +79,18 @@ namespace IMS.Application.Features.Inventory
         /// <summary>Where the stock came from (an entry in) or went to (an entry out): supplier, store, person or reason.</summary>
         public string? Party { get; set; }
         public string DocumentNo { get; set; } = string.Empty;
+
+        /// <summary>
+        /// The page that opens the document: purchase, projectPurchase, issue, distribution, projectDistribution,
+        /// receipt (the receiver's view of a voucher) or return. Empty when it has no page, like opening stock.
+        /// </summary>
+        public string? DocumentKind { get; set; }
+        public long? DocumentId { get; set; }
         public string? PostedByName { get; set; }
         public string? Remarks { get; set; }
+
+        internal long SourceLineId { get; set; }
+        internal long? PurchaseId { get; set; }
+        internal bool ForProject { get; set; }
     }
 }

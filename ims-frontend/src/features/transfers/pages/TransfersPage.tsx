@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { LinkButton } from '@/components/ui/button'
 import { Badge, Card, Empty, Loaded, PageHeader, Pagination, StatusBadge, Table, type Column } from '@/components/ui/display'
-import { SearchInput, Select } from '@/components/ui/form'
+import { Input, SearchInput, Select } from '@/components/ui/form'
 import { issuableStores, storeLabel, useDebounced, useGet, useLookups } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { fmtDate, fmtDateTime, humanize } from '@/shared/lib/utils'
@@ -32,11 +32,12 @@ export function TransfersPage({ kind, project = false }: { kind: Kind; project?:
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [storeId, setStoreId] = useState('')
+  const [dates, setDates] = useState({ from: '', to: '' })
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = usePageSize(project ? 'project-distributions' : kind === 'issue' ? 'stock-issues' : 'distributions')
   const [viewing, setViewing] = useState<number | null>(null)
   const query = useGet<Paged<TransferRow>>(k.api, {
-    search: useDebounced(search), status, project: kind === 'distribution' ? project : undefined, pageNumber: page, pageSize, [kind === 'issue' ? 'toStoreId' : 'fromStoreId']: storeId,
+    search: useDebounced(search), status, ...dates, project: kind === 'distribution' ? project : undefined, pageNumber: page, pageSize, [kind === 'issue' ? 'toStoreId' : 'fromStoreId']: storeId,
   })
 
   return (
@@ -52,6 +53,8 @@ export function TransfersPage({ kind, project = false }: { kind: Kind; project?:
           <Select aria-label={project ? 'Project' : 'Sub-store'} className="w-44" value={storeId} onChange={(e) => { setStoreId(e.target.value); setPage(1) }}>
             <option value="">{project ? 'All projects' : kind === 'issue' ? 'All sub-stores' : 'All sub-stores'}</option>{subs.map((s) => <option key={s.id} value={s.id}>{storeLabel(stores, s)}</option>)}
           </Select>
+          <Input aria-label="From date" title="Created from" type="date" className="w-40" value={dates.from} max={dates.to || undefined} onChange={(e) => { setDates({ ...dates, from: e.target.value }); setPage(1) }} />
+          <Input aria-label="To date" title="Created up to" type="date" className="w-40" value={dates.to} min={dates.from || undefined} onChange={(e) => { setDates({ ...dates, to: e.target.value }); setPage(1) }} />
         </div>}>
         <Loaded query={query}>{(data) => <>
           <Table rows={data.items} rowKey={(r) => r.id} empty={<Empty title="No vouchers found" />} columns={[...transferColumns((r) => `${k.route}/${r.id}`), viewColumn<TransferRow>((r) => setViewing(r.id))]} />

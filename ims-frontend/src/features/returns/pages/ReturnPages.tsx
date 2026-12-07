@@ -154,7 +154,13 @@ export function ReturnFormPage() {
   const reset = () => { setLines([]); setItemId(null); setSourceId(null) }
   const external = src === 'External'
   const fromStore = src === 'SubStore' ? sourceId : null
-  const lotsQuery = useGet<AvailableLot[]>(store && src && !external && (src !== 'SubStore' || fromStore) ? `${API}/lots` : null, { sourceStoreId: fromStore })
+  // A sub-store or project takes back only what it gave this person or department, up to what they still hold.
+  const fromHolder = !!store && store.type !== 'Main' && (src === 'User' || src === 'Department')
+  const capped = src === 'SubStore' || fromHolder
+  const lotsQuery = useGet<AvailableLot[]>(store && src && !external && (!capped || sourceId) ? `${API}/lots` : null, {
+    sourceStoreId: fromStore, storeId: fromHolder ? store.id : null,
+    sourceUserId: fromHolder && src === 'User' ? sourceId : null, sourceDepartmentId: fromHolder && src === 'Department' ? sourceId : null,
+  })
   const lots = useMemo(() => lotsQuery.data ?? [], [lotsQuery.data])
   const itemOptions = useMemo(() => external
     ? items.map((i) => ({ value: i.id, label: i.name, hint: i.sku }))
@@ -166,7 +172,7 @@ export function ReturnFormPage() {
   })
   const lineOfLot = (lot: AvailableLot): Line => ({
     key: `lot-${lot.lotId}`, itemId: lot.itemId, itemName: lot.itemName, categoryName: lot.categoryName, unitName: lot.unitName, allowsDecimal: lot.allowsDecimal,
-    serialTracked: lot.isSerialTracked, lotId: lot.lotId, lotNo: lot.lotNo, unitCost: String(lot.unitCost), max: src === 'SubStore' ? lot.available : undefined, good: '', damaged: '', serials: {},
+    serialTracked: lot.isSerialTracked, lotId: lot.lotId, lotNo: lot.lotNo, unitCost: String(lot.unitCost), max: capped ? lot.available : undefined, good: '', damaged: '', serials: {},
   })
   const newBatch = (id: number): Line => {
     const i = items.find((x) => x.id === id)!
@@ -177,7 +183,7 @@ export function ReturnFormPage() {
   const chosen = lines.filter((l) => qty(l, 'Good') + qty(l, 'Damaged') > 0)
   const problem = (l: Line) => {
     const total = qty(l, 'Good') + qty(l, 'Damaged')
-    if (l.max !== undefined && total > l.max) return `Only ${fmtQty(l.max)} in the sub-store`
+    if (l.max !== undefined && total > l.max) return src === 'SubStore' ? `Only ${fmtQty(l.max)} in the sub-store` : `Only ${fmtQty(l.max)} still with them`
     if (!l.allowsDecimal && (qty(l, 'Good') % 1 !== 0 || qty(l, 'Damaged') % 1 !== 0)) return 'Whole numbers only'
     if (!l.lotId && (l.unitCost === '' || Number(l.unitCost) < 0)) return 'Enter the price'
     return null
@@ -223,7 +229,7 @@ export function ReturnFormPage() {
                 {external
                   ? <Input aria-label="Name of the outside party" placeholder="Name, office or company" maxLength={200} value={sourceName} onChange={(e) => setSourceName(e.target.value)} />
                   : <Picker label="Returned by" placeholder={src ? `Choose the ${sourceLabels[src].toLowerCase()}` : 'Choose the store first'} disabled={!src} value={sourceId}
-                    onChange={(v) => { if (src === 'SubStore') { setLines([]); setItemId(null) } setSourceId(v) }} options={sourceOptions} />}
+                    onChange={(v) => { if (capped) { setLines([]); setItemId(null) } setSourceId(v) }} options={sourceOptions} />}
               </div>
             </div>
           </Field>
@@ -235,14 +241,15 @@ export function ReturnFormPage() {
         <Card title="1. Choose the item and batch">
           {!store || !src ? <Empty title="Choose the store first" />
             : src === 'SubStore' && !fromStore ? <Empty title="Choose the sub-store the goods came from" />
+              : fromHolder && !sourceId ? <Empty title={`Choose the ${sourceLabels[src].toLowerCase()} first`}>The batches {storeLabel(stores, store)} gave them are listed.</Empty>
               : external ? <>
                 <Picker label="Item" placeholder="Search an item" value={itemId} clearable options={itemOptions}
                   onChange={(v) => { setItemId(v); if (v) setLine(`item-${v}`, {}, () => newBatch(v)) }} />
                 <p className="mt-4 text-muted">Goods from outside go into a new batch at the price you enter.</p>
                 {itemId && lines.find((l) => l.key === `item-${itemId}`) && <ul className="mt-4"><LineCard line={lines.find((l) => l.key === `item-${itemId}`)!} free onChange={(p) => setLine(`item-${itemId}`, p)} /></ul>}
-              </> : <Loaded query={lotsQuery}>{() => itemOptions.length === 0 ? <Empty title={src === 'SubStore' ? 'This sub-store has no stock' : 'No items yet'} /> : <>
+              </> : <Loaded query={lotsQuery}>{() => itemOptions.length === 0 ? <Empty title={src === 'SubStore' ? 'This sub-store has no stock' : fromHolder ? 'Nothing given to them is left to return' : 'No items yet'}>{fromHolder && <>Goods {storeLabel(stores, store)} did not give them can come back as <b>{sourceLabels.External}</b>.</>}</Empty> : <>
                 <Picker label="Item" placeholder="Search an item" value={itemId} onChange={setItemId} options={itemOptions} clearable />
-                <p className="mt-4 text-muted">{!itemId ? 'Choose an item to see its batches.' : src === 'SubStore' ? 'The batches the sub-store holds.' : 'Choose the batch the goods were given from; its price is used.'}</p>
+                <p className="mt-4 text-muted">{!itemId ? 'Choose an item to see its batches.' : src === 'SubStore' ? 'The batches the sub-store holds.' : fromHolder ? 'The batches given to them from this store, with how much is still with them.' : 'Choose the batch the goods were given from; its price is used.'}</p>
                 <ul className="mt-4 space-y-3">
                   {lots.filter((l) => l.itemId === itemId).map((l) => {
                     const line = lines.find((x) => x.key === `lot-${l.lotId}`) ?? lineOfLot(l)
@@ -308,7 +315,7 @@ function LineCard({ line, lot, free, onChange }: { line: Line; lot?: AvailableLo
         <span className="min-w-32 flex-1">
           <span className="block font-semibold break-words text-ink">{lot?.lotNo ?? `New batch of ${line.itemName}`}</span>
           {lot && <span className="block text-xs text-muted">Received {fmtDate(lot.receivedDate)}</span>}
-          {line.max !== undefined && <span className="block text-xs font-semibold text-good">{fmtQty(line.max)} {line.unitName} in the sub-store</span>}
+          {line.max !== undefined && <span className="block text-xs font-semibold text-good">{fmtQty(line.max)} {line.unitName} {free ? 'still with them' : 'in the sub-store'}</span>}
         </span>
         {!line.serialTracked && (
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">

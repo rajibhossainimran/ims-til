@@ -13,6 +13,7 @@ import { api } from '@/shared/api/client'
 import { exportExcel } from '@/shared/lib/export'
 import { clean, cn, fmtDate, fmtDateTime, fmtMoney, fmtPrice, fmtQty, humanize } from '@/shared/lib/utils'
 import type { Paged } from '@/shared/types'
+import { usePageSize } from '@/hooks/usePageSize'
 
 interface StockItem {
   itemId: number; sku: string; itemName: string; categoryName: string; unitName: string
@@ -25,7 +26,17 @@ interface Lot {
 interface LedgerRow {
   id: number; postedAt: string; sku: string; itemName: string; lotNo: string; condition: string; movementType: string
   quantity: number; lotBalanceAfter: number; itemBalanceAfter: number; party: string | null; documentNo: string; postedByName: string | null; remarks: string | null
+  documentKind: DocumentKind | null; documentId: number | null
 }
+type DocumentKind = 'purchase' | 'projectPurchase' | 'issue' | 'distribution' | 'projectDistribution' | 'receipt' | 'return'
+
+/** The page each kind of document opens on; a receipt opens the receiver's view of its voucher. */
+const documentRoutes: Record<DocumentKind, string> = {
+  purchase: R.PURCHASES, projectPurchase: R.PROJECT_PURCHASES, issue: R.STOCK_ISSUES, distribution: R.DISTRIBUTIONS,
+  projectDistribution: R.PROJECT_DISTRIBUTIONS, receipt: R.RECEIVING, return: R.RETURNS,
+}
+
+const LEDGER_PAGE_SIZES = [100, 200, 300, 500]
 
 /** Stores the user may open. */
 function useMyStores() {
@@ -224,7 +235,8 @@ export function LedgerPage() {
   // The end date is inclusive for the user and exclusive for the API.
   const dayAfter = (date: string) => { const d = new Date(`${date}T00:00:00`); d.setDate(d.getDate() + 1); return d.toISOString() }
   const filters = { itemId, movementType, from: from && new Date(`${from}T00:00:00`).toISOString(), to: to && dayAfter(to) }
-  const query = useGet<Paged<LedgerRow>>(storeId ? `/stores/${storeId}/ledger` : null, { ...filters, pageNumber: page })
+  const [pageSize, setPageSize] = usePageSize('ledger', 100, LEDGER_PAGE_SIZES)
+  const query = useGet<Paged<LedgerRow>>(storeId ? `/stores/${storeId}/ledger` : null, { ...filters, pageNumber: page, pageSize })
   const current = stores.find((s) => s.id === storeId)
   const storeName = current ? storeLabel(all, current) : ''
   const exportAll = useAction(async () => {
@@ -235,10 +247,10 @@ export function LedgerPage() {
       total = part.totalPages
     }
     await exportExcel('stock-ledger', [
-      { header: 'Time', value: (r) => fmtDateTime(r.postedAt), width: 20 }, { header: 'SKU', value: (r) => r.sku }, { header: 'Item', value: (r) => r.itemName, width: 30 },
-      { header: 'Batch', value: (r) => r.lotNo, width: 24 }, { header: 'Movement', value: (r) => humanize(r.movementType) }, { header: 'From', value: (r) => fromTo(r, storeName)[0], width: 26 }, { header: 'To', value: (r) => fromTo(r, storeName)[1], width: 26 }, { header: 'Condition', value: (r) => r.condition },
+      { header: 'SL', value: (r) => rows.indexOf(r) + 1, width: 7 }, { header: 'Time', value: (r) => fmtDateTime(r.postedAt), width: 20 }, { header: 'SKU', value: (r) => r.sku }, { header: 'Item', value: (r) => r.itemName, width: 30 },
+      { header: 'Batch', value: (r) => r.lotNo, width: 24 }, { header: 'Movement', value: (r) => humanize(r.movementType) }, { header: 'From', value: (r) => fromTo(r, storeName)[0], width: 26 }, { header: 'To', value: (r) => fromTo(r, storeName)[1], width: 26 }, { header: 'Remarks', value: (r) => r.remarks, width: 30 }, { header: 'Condition', value: (r) => r.condition },
       { header: 'Quantity', value: (r) => r.quantity }, { header: 'Stock balance', value: (r) => r.itemBalanceAfter }, { header: 'Batch balance', value: (r) => r.lotBalanceAfter }, { header: 'Document', value: (r) => r.documentNo, width: 20 },
-      { header: 'By', value: (r) => r.postedByName }, { header: 'Remarks', value: (r) => r.remarks, width: 30 },
+      { header: 'By', value: (r) => r.postedByName },
     ], rows)
   })
 
@@ -258,18 +270,24 @@ export function LedgerPage() {
         </div>}>
         {!storeId ? <Empty title="No store to show" /> : <Loaded query={query}>{(data) => <>
           <Table rows={data.items} rowKey={(r) => r.id} empty={<Empty title="No movements found" />} columns={[
+            // Counted on across pages: row 1 of page 2 at 100 a page is 101.
+            { header: 'SL', num: true, className: 'w-px pr-1 pl-3 text-center', cell: (r) => <span className="text-muted">{(page - 1) * pageSize + data.items.indexOf(r) + 1}</span> },
             { header: 'Time', cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.postedAt)}</span> },
             { header: 'Item', cell: (r) => <><span className="font-semibold text-ink">{r.itemName}</span><span className="block text-xs text-muted">{r.lotNo}</span></> },
-            { header: 'Movement', cell: (r) => <><Badge tone={r.condition === 'Damaged' ? 'damaged' : r.quantity > 0 ? 'good' : 'transit'}>{humanize(r.movementType)}</Badge>{r.remarks && <span className="mt-0.5 block max-w-56 text-xs text-muted">{r.remarks}</span>}</> },
+            { header: 'Movement', cell: (r) => <><Badge tone={r.condition === 'Damaged' ? 'damaged' : r.quantity > 0 ? 'good' : 'transit'}>{humanize(r.movementType)}</Badge></> },
             { header: 'From', cell: (r) => { const v = fromTo(r, storeName)[0]; return !v ? <span className="text-muted">-</span> : <span className={v === storeName ? 'text-muted' : 'font-semibold text-ink'}>{v}</span> } },
             { header: 'To', cell: (r) => { const v = fromTo(r, storeName)[1]; return !v ? <span className="text-muted">-</span> : <span className={v === storeName ? 'text-muted' : 'font-semibold text-ink'}>{v}</span> } },
-            { header: 'Document', cell: (r) => <span className="whitespace-nowrap">{r.documentNo}</span> },
+            { header: 'Remarks', cell: (r) => r.remarks ? <span className="block max-w-56 text-[13px] break-words">{r.remarks}</span> : <span className="text-muted">-</span> },
+            { header: 'Document', cell: (r) => r.documentKind && r.documentId
+              ? <Link to={`${documentRoutes[r.documentKind]}/${r.documentId}`} className="whitespace-nowrap font-semibold text-brand hover:underline">{r.documentNo}</Link>
+              : <span className="whitespace-nowrap">{r.documentNo}</span> },
             { header: 'Quantity', num: true, cell: (r) => <b className={r.quantity > 0 ? 'text-good' : 'text-damaged'}>{r.quantity > 0 ? '+' : '-'}{fmtQty(Math.abs(r.quantity))}</b> },
             { header: 'Stock balance', num: true, cell: (r) => <><b className="text-ink">{fmtQty(r.itemBalanceAfter)}</b>{r.condition !== 'Good' && <span className="block text-xs text-muted">{r.condition.toLowerCase()}</span>}</> },
             { header: 'Batch balance', num: true, cell: (r) => <span className="text-muted">{fmtQty(r.lotBalanceAfter)}</span> },
             { header: 'By', cell: (r) => r.postedByName ?? '-' },
           ]} />
-          <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage} />
+          <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage}
+            pageSize={pageSize} onPageSize={(n) => { setPageSize(n); setPage(1) }} sizes={LEDGER_PAGE_SIZES} />
         </>}</Loaded>}
       </Card>
     </>

@@ -103,7 +103,7 @@ export function Table<T>({ columns, rows, rowKey, empty, footer }: {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={rowKey(row)} role="row" className="border-b border-line/70 last:border-0 hover:bg-brand-soft/30">
+            <tr key={rowKey(row)} role="row" className="border-b border-emerald-500 last:border-0 hover:bg-brand-soft/30">
               {columns.map((c, i) => <td key={i} role="cell" data-label={c.header} className={cn('px-4 py-2.5 align-middle', c.num && 'num text-ink', c.className)}><div className="cell">{c.cell(row)}</div></td>)}
             </tr>
           ))}
@@ -117,9 +117,9 @@ export function Table<T>({ columns, rows, rowKey, empty, footer }: {
 export const PAGE_SIZES = [10, 20, 50, 100]
 
 /** Page buttons, and the number of rows per page when onPageSize is given. */
-export function Pagination({ page, totalPages, totalCount, onPage, pageSize, onPageSize }: {
+export function Pagination({ page, totalPages, totalCount, onPage, pageSize, onPageSize, sizes = PAGE_SIZES }: {
   page: number; totalPages: number; totalCount: number; onPage: (page: number) => void
-  pageSize?: number; onPageSize?: (size: number) => void
+  pageSize?: number; onPageSize?: (size: number) => void; sizes?: number[]
 }) {
   if (totalCount === 0) return null
   const first = pageSize ? (page - 1) * pageSize + 1 : 0
@@ -132,7 +132,7 @@ export function Pagination({ page, totalPages, totalCount, onPage, pageSize, onP
           <label className="flex items-center gap-2">Rows per page
             <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}
               className="h-8 rounded-lg border border-line bg-white px-2 font-semibold text-ink focus:border-brand focus:outline-none pointer-coarse:h-10">
-              {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+              {sizes.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
         )}

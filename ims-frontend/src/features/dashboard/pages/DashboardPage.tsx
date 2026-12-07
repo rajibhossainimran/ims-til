@@ -12,6 +12,7 @@ import { useGet } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { cn, fmtCompact, fmtDate, fmtMoney, fmtQty, humanize, today } from '@/shared/lib/utils'
 import type { Dashboard, DocumentStats, Flow, FlowKind, Movement } from '../types'
+import office from '@/assets/images/office.jpg'
 
 const periods = { today: 'Today', '7d': 'Last 7 days', month: 'This month', '90d': 'Last 3 months', all: 'All time' } as const
 type Period = keyof typeof periods
@@ -60,7 +61,7 @@ function Kpi({ title, period, value, gradient, icon: Icon, to, parts }: {
       </div>
     </>
   )
-  const className = 'block min-w-0 rounded-2xl p-5 text-white shadow-sm shadow-ink/10'
+  const className = 'block min-w-0 rounded-2xl border border-black p-5 text-white shadow-sm shadow-ink/10'
   return to
     ? <Link to={to} className={cn(className, 'transition-transform hover:-translate-y-0.5')} style={{ background: gradient }}>{body}</Link>
     : <div className={className} style={{ background: gradient }}>{body}</div>
@@ -68,7 +69,7 @@ function Kpi({ title, period, value, gradient, icon: Icon, to, parts }: {
 
 function Panel({ title, note, children, className, actions }: { title: string; note?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
   return (
-    <section className={cn('flex min-w-0 flex-col rounded-2xl border border-line bg-white', className)}>
+    <section className={cn('flex min-w-0 flex-col rounded-2xl border border-black bg-white', className)}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 pt-4 pb-3">
         <div className="min-w-0">
           <h2 className="text-base font-bold text-ink">{title}</h2>
@@ -290,7 +291,7 @@ export function DashboardPage() {
   if (!can('DASHBOARD')) return (
     <>
       <PageHeader title={`Welcome, ${user?.fullName ?? user?.username}`} />
-      <Card><Empty title="Choose a page from the menu">Your role does not include the dashboard figures.</Empty></Card>
+      <Card className="border-black"><Empty title="Choose a page from the menu">Your role does not include the dashboard figures.</Empty></Card>
     </>
   )
   return <DashboardContent />
@@ -302,8 +303,11 @@ function DashboardContent() {
   const choose = (p: Period) => { setPeriod(p); try { localStorage.setItem('dashboard-period', p) } catch { /* private mode */ } }
   const query = useGet<Dashboard>('/dashboard', { period }, 60_000)
   return (
-    <>
-      <PageHeader title={`Welcome, ${user?.fullName ?? user?.username}`} description={`Everything at a glance, ${fmtDate(today())}`}
+    <div className="relative isolate">
+      {/* The office photo behind the figures, under a white veil; it stays put while the page scrolls. */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-cover bg-center print:hidden"
+        style={{ backgroundImage: `linear-gradient(135deg, rgb(255 255 255 / 0.88), rgb(255 255 255 / 0.88)), url(${office})` }} />
+      <PageHeader title={`Welcome, ${user?.fullName ?? user?.username}`} description="Everything at a glance"
         actions={<>
           <label className="flex items-center gap-2 text-[13px] font-semibold text-muted">
             <span className="max-sm:hidden">Show</span>
@@ -315,7 +319,7 @@ function DashboardContent() {
           {can('PURCHASE', 'CREATE') && <LinkButton to={`${R.PURCHASES}/new`} icon={<Plus className="size-4" />}>New purchase</LinkButton>}
         </>} />
       <Loaded query={query}>{(d) => <Figures d={d} period={period} />}</Loaded>
-    </>
+    </div>
   )
 }
 
@@ -410,7 +414,7 @@ function Figures({ d, period }: { d: Dashboard; period: Period }) {
         {d.stores.length > 0 && <Panel title="Today's movements" note="Latest first" actions={<Link to={R.LEDGER} className="text-[13px] font-semibold text-brand hover:underline">Open stock ledger</Link>}><TodayMovements rows={a.todayMovements} /></Panel>}
         {main && <Panel title="Low stock" note={`${d.lowStockCount} at or below minimum`} actions={d.lowStockCount > d.lowStock.length && <Link className="text-[13px] font-semibold text-brand hover:underline" to={`${R.MAIN_STORE}?low=1`}>See all</Link>}><LowStock d={d} /></Panel>}
       </div>
-      {!can('MAIN_STORE') && d.stores.length === 0 && <Card><Empty title="No store figures for your role" /></Card>}
+      {!can('MAIN_STORE') && d.stores.length === 0 && <Card className="border-black"><Empty title="No store figures for your role" /></Card>}
     </div>
   )
 }

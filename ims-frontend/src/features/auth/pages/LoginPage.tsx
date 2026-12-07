@@ -35,10 +35,9 @@ export function LoginPage() {
 
   return (
     <div className="relative isolate flex min-h-dvh flex-col bg-ink bg-cover bg-center bg-no-repeat lg:bg-[length:auto_100%] lg:bg-left lg:h-dvh lg:min-h-[620px] lg:flex-row" style={{ backgroundImage: `url(${office})` }}>
-      {/* The office photo, lightly darkened so the white title stays readable. */}
-      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-r from-ink/45 via-ink/15 to-transparent max-lg:bg-gradient-to-b" />
-      <div className="flex min-w-0 flex-col px-6 pt-7 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)] lg:flex-1 lg:p-10 lg:pr-4 xl:p-14 xl:pr-6">
-        <SystemTitle className="w-full max-w-[300px] sm:max-w-sm lg:max-w-[min(520px,92%)]" />
+      <div className="flex min-w-0 flex-col px-6 pt-7 text-white lg:flex-1 lg:p-10 lg:pr-4 xl:p-14 xl:pr-6">
+        {/* A close dark shadow for the edges and a wide soft one, so the name stands out from the photo. */}
+        <SystemTitle className="w-full max-w-[300px] [filter:drop-shadow(0_2px_2px_rgb(0_0_0/0.85))_drop-shadow(0_0_14px_rgb(0_0_0/0.6))] sm:max-w-sm lg:max-w-[min(520px,92%)]" />
       </div>
 
       <div className="mt-4 flex flex-1 lg:mt-0 lg:w-[48%] lg:max-w-[660px] lg:flex-none lg:p-4">

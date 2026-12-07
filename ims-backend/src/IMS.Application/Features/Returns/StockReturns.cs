@@ -192,6 +192,20 @@ namespace IMS.Application.Features.Returns
                 stockReturn.Items.Add(line);
                 lines.Add((line, lot));
             }
+            if (ReturnHoldings.Applies(store.Type, request.Source))
+            {
+                var held = await ReturnHoldings.HeldAsync(_context, store.Id, stockReturn.SourceUserId, stockReturn.SourceDepartmentId, cancellationToken);
+                foreach (var batch in lines.GroupBy(l => l.Lot))
+                {
+                    var quantity = batch.Sum(l => l.Line.Quantity);
+                    var has = held.GetValueOrDefault(batch.Key.Id);
+                    if (quantity > has)
+                        throw new BadRequestException(has == 0
+                            ? $"{batch.Key.Item.Name}, batch {batch.Key.LotNo} was not given to them from {store.Name}, or has all come back."
+                            : $"{batch.Key.Item.Name}, batch {batch.Key.LotNo}: only {has:0.###} given from {store.Name} is still with them.");
+                }
+                await SettleInTransitAsync(store.Id, stockReturn, lines, cancellationToken);
+            }
             if (lines.SelectMany(l => l.Line.SerialNumbers.Select(s => (l.Lot.ItemId, s))).GroupBy(x => x).Any(g => g.Count() > 1))
                 throw new BadRequestException("A serial number is repeated.");
 
@@ -219,6 +233,67 @@ namespace IMS.Application.Features.Returns
             }
             await _context.SaveChangesAsync(cancellationToken);
             return stockReturn.Id;
+        }
+
+        /// <summary>
+        /// Goods that come back before the receiver confirmed them in the software: the voucher lines they came on are
+        /// confirmed as delivered by the return (a receipt in the store's name), so they cannot be received or reported
+        /// short later and counted twice. The oldest voucher is settled first.
+        /// </summary>
+        private async Task SettleInTransitAsync(long storeId, StockReturn stockReturn, List<(StockReturnItem Line, StockLot Lot)> lines,
+            CancellationToken cancellationToken)
+        {
+            var userId = stockReturn.SourceUserId;
+            var departmentId = stockReturn.SourceDepartmentId;
+            var lotIds = lines.Select(l => l.Lot.Id).Distinct().ToList();
+            var confirmed = await ReturnHoldings.Lines(_context, storeId, userId, departmentId).Where(i => lotIds.Contains(i.LotId))
+                .GroupBy(i => i.LotId).Select(g => new { LotId = g.Key, Quantity = g.Sum(i => i.GoodQuantity + i.DamagedQuantity) })
+                .ToDictionaryAsync(g => g.LotId, g => g.Quantity, cancellationToken);
+            var returned = await _context.StockReturnItems
+                .Where(i => lotIds.Contains(i.LotId) && i.Return.StoreId == storeId
+                    && (userId != null ? i.Return.SourceUserId == userId : i.Return.SourceDepartmentId == departmentId))
+                .GroupBy(i => i.LotId).Select(g => new { LotId = g.Key, Quantity = g.Sum(i => i.Quantity) })
+                .ToDictionaryAsync(g => g.LotId, g => g.Quantity, cancellationToken);
+
+            var receipts = new Dictionary<long, Receipt>();
+            foreach (var lotId in lotIds)
+            {
+                var need = returned.GetValueOrDefault(lotId) + lines.Where(l => l.Lot.Id == lotId).Sum(l => l.Line.Quantity) - confirmed.GetValueOrDefault(lotId);
+                if (need <= 0) continue;
+                var open = await ReturnHoldings.Lines(_context, storeId, userId, departmentId)
+                    .Where(i => i.LotId == lotId && i.Quantity > i.GoodQuantity + i.DamagedQuantity + i.ShortQuantity)
+                    .Include(i => i.Transfer).ThenInclude(t => t.Items)
+                    .OrderBy(i => i.TransferId).ThenBy(i => i.Id)
+                    .ToListAsync(cancellationToken);
+                foreach (var item in open)
+                {
+                    if (need <= 0) break;
+                    var take = Math.Min(need, item.InTransit);
+                    if (take <= 0) continue;
+                    if (!receipts.TryGetValue(item.TransferId, out var receipt))
+                    {
+                        receipt = new Receipt
+                        {
+                            ReceiptNo = await _numbers.NextAsync("RCV", DateTime.UtcNow.Year, cancellationToken),
+                            Transfer = item.Transfer,
+                            ReceivedBy = _access.UserId,
+                            ReceivedAt = DateTime.UtcNow,
+                            Remarks = $"Not confirmed by the receiver. Came back to the store on return {stockReturn.ReturnNo}."
+                        };
+                        _context.Receipts.Add(receipt);
+                        receipts[item.TransferId] = receipt;
+                    }
+                    _context.ReceiptItems.Add(new ReceiptItem { Receipt = receipt, TransferItem = item, GoodQuantity = take,
+                        Remarks = $"Returned on {stockReturn.ReturnNo}" });
+                    item.GoodQuantity += take;
+                    need -= take;
+                }
+            }
+            foreach (var transfer in receipts.Values.Select(r => r.Transfer))
+            {
+                transfer.RefreshDeliveryStatus();
+                transfer.Version++;
+            }
         }
 
         /// <summary>
@@ -439,6 +514,44 @@ namespace IMS.Application.Features.Returns
     public class GetReturnLotsQuery : IRequest<List<AvailableLotDto>>
     {
         public long? SourceStoreId { get; set; }
+
+        /// <summary>The store taking the goods back; with a user or department, only what it gave them.</summary>
+        public long? StoreId { get; set; }
+        public long? SourceUserId { get; set; }
+        public long? SourceDepartmentId { get; set; }
+    }
+
+    /// <summary>
+    /// What a sub-store or project gave a person or department by distribution and has not had back by a return, by
+    /// batch. Goods on the way count too: a receiver who never confirmed in the software can still bring them back.
+    /// </summary>
+    public static class ReturnHoldings
+    {
+        /// <summary>Sub-stores and projects hand out stock, so a return to them is limited to what they handed out.</summary>
+        public static bool Applies(StoreType store, ReturnSource source) =>
+            store is StoreType.Sub or StoreType.Project && source is ReturnSource.User or ReturnSource.Department;
+
+        public static async Task<Dictionary<long, decimal>> HeldAsync(IApplicationDbContext context, long storeId, long? userId, long? departmentId,
+            CancellationToken cancellationToken)
+        {
+            var given = await Lines(context, storeId, userId, departmentId)
+                .GroupBy(i => i.LotId)
+                .Select(g => new { LotId = g.Key, Quantity = g.Sum(i => i.Quantity - i.ShortQuantity) })
+                .ToListAsync(cancellationToken);
+            var back = await context.StockReturnItems
+                .Where(i => i.Return.StoreId == storeId && (userId != null ? i.Return.SourceUserId == userId : i.Return.SourceDepartmentId == departmentId))
+                .GroupBy(i => i.LotId)
+                .Select(g => new { LotId = g.Key, Quantity = g.Sum(i => i.Quantity) })
+                .ToDictionaryAsync(g => g.LotId, g => g.Quantity, cancellationToken);
+            return given.Select(g => (g.LotId, Held: g.Quantity - back.GetValueOrDefault(g.LotId)))
+                .Where(g => g.Held > 0).ToDictionary(g => g.LotId, g => g.Held);
+        }
+
+        /// <summary>The dispatched distribution lines from the store to this person or department.</summary>
+        public static IQueryable<StockTransferItem> Lines(IApplicationDbContext context, long storeId, long? userId, long? departmentId) =>
+            context.StockTransferItems.Where(i => i.Transfer.Type == DocumentType.Distribution && i.Transfer.FromStoreId == storeId
+                && i.Transfer.DispatchedAt != null && (i.Approval == LineApproval.NotRequired || i.Approval == LineApproval.Approved)
+                && (userId != null ? i.Transfer.RecipientUserId == userId : i.Transfer.RecipientDepartmentId == departmentId));
     }
 
     public class GetReturnLotsQueryHandler : IRequestHandler<GetReturnLotsQuery, List<AvailableLotDto>>
@@ -486,8 +599,23 @@ namespace IMS.Application.Features.Returns
                     .ToListAsync(cancellationToken);
             }
 
-            return await _context.StockLots.AsNoTracking()
-                .Where(l => l.Item.IsActive)
+            // Goods coming back to a sub-store or project: only the batches it gave this person, as many as they still hold.
+            if (request.StoreId is long into && (request.SourceUserId != null || request.SourceDepartmentId != null)
+                && await _context.Stores.AnyAsync(s => s.Id == into && (s.Type == StoreType.Sub || s.Type == StoreType.Project), cancellationToken))
+            {
+                await _access.EnsureCanActOnStoreAsync(into, cancellationToken);
+                var held = await ReturnHoldings.HeldAsync(_context, into, request.SourceUserId, request.SourceDepartmentId, cancellationToken);
+                var ids = held.Keys.ToList();
+                var given = await Lots(_context.StockLots.AsNoTracking().Where(l => ids.Contains(l.Id))).ToListAsync(cancellationToken);
+                foreach (var lot in given) lot.Available = held[lot.LotId];
+                return given;
+            }
+
+            return await Lots(_context.StockLots.AsNoTracking().Where(l => l.Item.IsActive)).ToListAsync(cancellationToken);
+        }
+
+        private IQueryable<AvailableLotDto> Lots(IQueryable<StockLot> lots) =>
+            lots
                 .OrderBy(l => l.Item.Name).ThenByDescending(l => l.ReceivedDate).ThenByDescending(l => l.Id)
                 .Select(l => new AvailableLotDto
                 {
@@ -507,8 +635,6 @@ namespace IMS.Application.Features.Returns
                     ExpiryDate = l.ExpiryDate,
                     Serials = _context.ItemSerials.Where(s => s.LotId == l.Id && s.StoreId == null)
                         .OrderBy(s => s.SerialNo).Select(s => s.SerialNo).ToList()
-                })
-                .ToListAsync(cancellationToken);
-        }
+                });
     }
 }

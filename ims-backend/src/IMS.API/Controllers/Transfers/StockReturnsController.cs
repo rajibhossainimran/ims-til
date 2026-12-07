@@ -23,10 +23,13 @@ namespace IMS.API.Controllers.Transfers
         public async Task<IActionResult> Get(long id) =>
             Ok(new { success = true, data = await _mediator.Send(new GetStockReturnQuery(id)) });
 
-        /// <summary>With sourceStoreId, that sub-store's good stock; without, every batch, for returns from people.</summary>
+        /// <summary>
+        /// With sourceStoreId, that sub-store's good stock. With storeId and a user or department, what that store gave
+        /// them and has not had back. Otherwise every batch.
+        /// </summary>
         [HttpGet("lots")]
-        public async Task<IActionResult> GetLots([FromQuery] long? sourceStoreId) =>
-            Ok(new { success = true, data = await _mediator.Send(new GetReturnLotsQuery { SourceStoreId = sourceStoreId }) });
+        public async Task<IActionResult> GetLots([FromQuery] GetReturnLotsQuery query) =>
+            Ok(new { success = true, data = await _mediator.Send(query) });
 
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] CreateStockReturnCommand command) =>

@@ -12,6 +12,7 @@ import { cn } from '@/shared/lib/utils'
 import { menu } from './menuConfig'
 import { NotificationBell, useNotifications } from './Notifications'
 import { UserMenu } from './UserMenu'
+import { DhakaClock } from './DhakaClock'
 
 export function Brand() {
   return (
@@ -80,6 +81,7 @@ export function AppShell() {
       <header className="no-print sticky top-0 z-10 flex h-16 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur lg:px-8">
         <IconButton label="Open menu" className="lg:hidden" onClick={() => setOpen(true)}><Menu className="size-5" /></IconButton>
         <span className="hidden font-semibold text-muted sm:block">{env.APP_FULL_NAME}</span>
+        <DhakaClock className="absolute left-1/2 hidden -translate-x-1/2 xl:flex" />
         <div className="ml-auto flex items-center gap-2"><NotificationBell /><UserMenu /></div>
       </header>
 

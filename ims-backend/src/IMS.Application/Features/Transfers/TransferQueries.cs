@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using FluentValidation;
+using IMS.Application.Common;
 using IMS.Application.Common.Exceptions;
 using IMS.Application.Common.Interfaces;
 using IMS.Application.Common.Models;
@@ -49,10 +50,21 @@ namespace IMS.Application.Features.Transfers
 
         /// <summary>true: only vouchers from a project store; false: none of them. Empty: all.</summary>
         public bool? Project { get; set; }
+
+        /// <summary>Created on or after this day (local time).</summary>
+        public DateOnly? From { get; set; }
+
+        /// <summary>Created on or before this day (local time).</summary>
+        public DateOnly? To { get; set; }
     }
 
     public class GetTransfersQueryValidator : PagedQueryValidator<GetTransfersQuery>
     {
+        public GetTransfersQueryValidator()
+        {
+            RuleFor(x => x.To).GreaterThanOrEqualTo(x => x.From).When(x => x.From != null && x.To != null)
+                .WithMessage("The end date is before the start date.");
+        }
     }
 
     public class GetTransfersQueryHandler : IRequestHandler<GetTransfersQuery, PaginatedList<TransferListDto>>
@@ -71,6 +83,16 @@ namespace IMS.Application.Features.Transfers
             if (request.FromStoreId != null) query = query.Where(t => t.FromStoreId == request.FromStoreId);
             if (request.ToStoreId != null) query = query.Where(t => t.ToStoreId == request.ToStoreId);
             if (request.Project != null) query = query.Where(t => (t.FromStore.Type == StoreType.Project) == request.Project);
+            if (request.From != null)
+            {
+                var from = LocalTime.StartOfDayUtc(request.From.Value);
+                query = query.Where(t => t.CreatedAt >= from);
+            }
+            if (request.To != null)
+            {
+                var to = LocalTime.StartOfDayUtc(request.To.Value.AddDays(1));
+                query = query.Where(t => t.CreatedAt < to);
+            }
             if (!string.IsNullOrWhiteSpace(request.Search))
             {
                 var search = request.Search.Trim().ToLower();

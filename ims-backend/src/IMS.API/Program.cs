@@ -11,6 +11,7 @@ using IMS.Infrastructure;
 using IMS.Infrastructure.Persistence;
 using IMS.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
@@ -182,6 +183,10 @@ if (openingIndex >= 0)
     Console.WriteLine($"{lots} opening lots imported.");
     return;
 }
+
+// Behind a reverse proxy on the same machine (nginx on Linux): take the user's real address and scheme from it, so the
+// sign-in rate limit and the audit log see each user and not the proxy. Only the local proxy is trusted.
+app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
 
 app.UseMiddleware<ExceptionMiddleware>();
 

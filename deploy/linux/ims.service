@@ -1,0 +1,22 @@
+# systemd service for the IMS API, which also serves the web application.
+# Install:  sudo cp deploy/linux/ims.service /etc/systemd/system/ims.service && sudo systemctl daemon-reload && sudo systemctl enable ims
+[Unit]
+Description=IMS - Inventory Management System
+After=network.target postgresql.service
+
+[Service]
+WorkingDirectory=/var/www/ims
+ExecStart=/usr/bin/dotnet /var/www/ims/IMS.API.dll
+Restart=always
+RestartSec=10
+KillSignal=SIGINT
+SyslogIdentifier=ims
+User=www-data
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=DOTNET_ENVIRONMENT=Production
+# Only nginx on this machine talks to the API.
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5000
+Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=false
+
+[Install]
+WantedBy=multi-user.target

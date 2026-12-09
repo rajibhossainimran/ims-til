@@ -275,77 +275,107 @@ It prints each new user's password once; note them.
 4. `sudo systemctl status ims` says *active (running)*; after `sudo reboot` the site comes back by itself.
 5. Remove `SeedAdmin` from `/etc/ims/appsettings.Production.json` if it is still there.
 
-## 8. Domain and HTTPS: ims.tilbd.net
+## 8. HTTPS for ims.tilbd.net (company certificate)
 
-The server's address `172.25.2.63` is private, so first decide who will use the system:
+The company has a **wildcard certificate for `*.tilbd.net`** from GoGetSSL (valid until **16 March 2027**). It covers
+`ims.tilbd.net`, so no Let's Encrypt is needed. Of the four files received, three are used:
 
-| | **A. Office network only** (and VPN) | **B. Also from outside, over the internet** |
+| File | What it is | Used |
 |---|---|---|
-| DNS record `ims.tilbd.net` points to | `172.25.2.63` | The office's **public** IP |
-| Network admin must | Nothing | Forward ports **80 and 443** of the public IP to `172.25.2.63` |
-| Certificate (8.2) | **DNS check** (Let's Encrypt cannot reach a private address) | The simple web check |
+| `STAR_tilbd_net.crt` | The certificate for `*.tilbd.net` | Yes |
+| `CABundle.crt` | The GoGetSSL chain that browsers need to trust it | Yes, joined after the certificate |
+| `star_tilbd_net.key` | The **private key**. Secret: never into git, e-mail or chat | Yes |
+| `_.tilbd.net.csr` | The request the certificate was ordered with | No, only for re-ordering |
 
-### 8.1 Point the domain at the server
+### 8.1 The name points at the server
 
-Where `tilbd.net`'s DNS is managed (the domain registrar or Cloudflare), add one record:
+`ims.tilbd.net` must lead to the server (an `A` record to `172.25.2.63` for the office network, or to the public IP
+that forwards to it). Check from a PC on the network:
 
-| Type | Name | Value | TTL |
-|---|---|---|---|
-| `A` | `ims` | **A:** `172.25.2.63` / **B:** the office's public IP | Auto / 3600 |
-
-For **B**, the public IP is what `curl -4 ifconfig.me` prints on the server; confirm with the network admin that it is
-fixed (static) and that ports 80 and 443 are forwarded to `172.25.2.63`.
-
-Wait until the name resolves (minutes, sometimes a few hours):
-
-```bash
+```powershell
 nslookup ims.tilbd.net
 ```
 
-`http://ims.tilbd.net/` should now show the login page. The nginx site from step 6 already answers to this name.
+### 8.2 Copy the files to the server
 
-If Cloudflare manages the DNS, set the record to **DNS only** (grey cloud) until the certificate is issued.
+With WinSCP (SFTP, `172.25.2.63`, port `2424`) copy `STAR_tilbd_net.crt`, `CABundle.crt` and `star_tilbd_net.key` to
+`/tmp/ssl/` on the server. Or from PowerShell on the PC:
 
-### 8.2 Certificate (free, Let's Encrypt)
-
-**B. Reachable from the internet**, the web check:
-
-```bash
-sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d ims.tilbd.net
+```powershell
+ssh -p 2424 til-ims@172.25.2.63 "mkdir -p /tmp/ssl"
+cd E:\Til_Final_certificates\Til_Final_certificates
+scp -P 2424 STAR_tilbd_net.crt CABundle.crt star_tilbd_net.key til-ims@172.25.2.63:/tmp/ssl/
 ```
 
-**A. Office network only**, the DNS check: Let's Encrypt proves you own the domain through a DNS record instead of
-visiting the server. Automatic renewal needs the DNS of `tilbd.net` to be on **Cloudflare** (free), because certbot then
-adds that record by itself every time:
-
-1. Cloudflare → My Profile → API Tokens → Create Token → template **Edit zone DNS**, zone `tilbd.net`. Copy the token.
-2. On the server:
-
-   ```bash
-   sudo apt install -y certbot python3-certbot-nginx python3-certbot-dns-cloudflare
-   echo 'dns_cloudflare_api_token = PASTE-THE-TOKEN' | sudo tee /etc/letsencrypt/cloudflare.ini
-   sudo chmod 600 /etc/letsencrypt/cloudflare.ini
-   sudo certbot run -a dns-cloudflare --dns-cloudflare-credentials /etc/letsencrypt/cloudflare.ini \
-     -i nginx -d ims.tilbd.net
-   ```
-
-If the DNS is elsewhere and cannot move to Cloudflare, `sudo certbot certonly --manual --preferred-challenges dns -d
-ims.tilbd.net` works too, but you must add the TXT record it asks for by hand **every 90 days**; stay with plain
-`http://` or move the DNS rather than forget it.
-
-Either way: give an email for expiry warnings, agree to the terms, and choose to **redirect** HTTP to HTTPS when asked.
-Certbot adds the certificate to `/etc/nginx/sites-available/ims` and renews it on its own. Check the renewal:
+### 8.3 Install them
 
 ```bash
-sudo certbot renew --dry-run
-systemctl list-timers | grep certbot
+sudo mkdir -p /etc/ssl/tilbd
+
+# The certificate first, then the chain, in one file
+cat /tmp/ssl/STAR_tilbd_net.crt /tmp/ssl/CABundle.crt | sudo tee /etc/ssl/tilbd/fullchain.crt > /dev/null
+sudo cp /tmp/ssl/star_tilbd_net.key /etc/ssl/tilbd/star_tilbd_net.key
+
+# Only root may read the key (nginx reads it as root when it starts)
+sudo chown -R root:root /etc/ssl/tilbd
+sudo chmod 644 /etc/ssl/tilbd/fullchain.crt
+sudo chmod 600 /etc/ssl/tilbd/star_tilbd_net.key
+
+# The copies in /tmp are no longer needed
+rm -rf /tmp/ssl
 ```
 
-Open **https://ims.tilbd.net/**: the padlock shows, and `http://` goes to `https://` by itself.
+Check that the key belongs to the certificate (both lines must be the same):
 
-Do not copy `deploy/linux/nginx-ims.conf` over `/etc/nginx/sites-available/ims` again after this: it would remove the
-certificate lines. If you ever must, run `sudo certbot --nginx -d ims.tilbd.net` again afterwards.
+```bash
+sudo openssl x509 -in /etc/ssl/tilbd/fullchain.crt -noout -pubkey | openssl sha256
+sudo openssl pkey -in /etc/ssl/tilbd/star_tilbd_net.key -pubout | openssl sha256
+```
+
+### 8.4 Switch nginx to HTTPS
+
+```bash
+cd /opt/ims/src && git pull
+sudo cp /opt/ims/src/deploy/linux/nginx-ims-ssl.conf /etc/nginx/sites-available/ims
+sudo nginx -t && sudo systemctl reload nginx
+sudo ufw allow 'Nginx Full'     # ports 80 and 443, if not done in step 2
+```
+
+`nginx -t` must say *syntax is ok* and *test is successful* before the reload; if not, nothing changes and the old
+site keeps working.
+
+If ports 80 and 443 reach the server through forwarding (like SSH on 2424), port **443** must be forwarded as well.
+
+### 8.5 Test
+
+```bash
+curl -I https://ims.tilbd.net        # HTTP/2 200
+curl -I http://ims.tilbd.net         # 301, Location: https://ims.tilbd.net/
+echo | openssl s_client -connect ims.tilbd.net:443 -servername ims.tilbd.net 2>/dev/null | grep -E "subject=|issuer=|Verify return"
+#   subject=CN=*.tilbd.net, issuer=...GoGetSSL RSA DV CA, Verify return code: 0 (ok)
+```
+
+In a browser: **https://ims.tilbd.net/** shows the padlock, and `http://ims.tilbd.net` or `http://172.25.2.63` goes to it
+by itself. Users should use the name from now on: opened by IP address over `https://`, the browser warns, because the
+certificate is for the name.
+
+### 8.6 Renewing before 16 March 2027
+
+The certificate does **not** renew itself. Before it expires, order the renewal from GoGetSSL (the `.csr` file can be
+used again), then repeat 8.2 and 8.3 with the new `STAR_tilbd_net.crt` and `CABundle.crt` (and the new key, if a new
+one was made), and reload nginx:
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+See how long is left at any time:
+
+```bash
+sudo openssl x509 -in /etc/ssl/tilbd/fullchain.crt -noout -enddate
+```
+
+Put a reminder in the calendar for **February 2027**.
 
 ---
 
@@ -393,6 +423,8 @@ is lost with the server.
 | Service log: *password authentication failed* | The password in `/etc/ims/appsettings.Production.json` does not match step 3 |
 | `apt install postgresql-19`: *Unable to locate package* | The PostgreSQL repository was not added: run `apt.postgresql.org.sh -y` again and read its message; `apt-cache policy postgresql-19` shows where it comes from |
 | `pg_restore`: *unsupported version* | The server's PostgreSQL is older than 19: `psql --version` |
-| `certbot`: *Timeout during connect* or *unauthorized* | The web check cannot reach this server from the internet. With the office-only setup (A) that is expected: use the DNS check in 8.2. With B: check `nslookup`, the port forwarding and `sudo ufw status` |
-| The browser warns *not secure* on `https://` | The certificate is not installed yet, or the address is typed with the IP: use `https://ims.tilbd.net` |
+| `nginx -t`: *cannot load certificate* or *key values mismatch* | The files in `/etc/ssl/tilbd` are wrong or swapped: repeat 8.3, and the key check there must give two equal lines |
+| `nginx -t`: *unknown directive "http2"* | Older nginx: delete the line `http2 on;` from `/etc/nginx/sites-available/ims` |
+| `https://` does not open at all, `http://` does | Port 443 is closed or not forwarded: `sudo ufw status`, and ask for 443 to be forwarded like 2424 |
+| The browser warns *not secure* or *certificate not valid* | Opened by IP address: use `https://ims.tilbd.net`. Or the chain is missing: `fullchain.crt` must hold the certificate **and** `CABundle.crt` (8.3). Or the certificate has expired (8.6) |
 | Uploading a file fails with *413* | The file is larger than nginx allows: `client_max_body_size` in `/etc/nginx/sites-available/ims` |

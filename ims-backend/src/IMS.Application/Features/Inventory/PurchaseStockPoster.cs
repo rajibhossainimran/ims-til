@@ -46,7 +46,7 @@ namespace IMS.Application.Features.Inventory
                     Source = StockLotSource.Purchase,
                     PurchaseItemId = line.Id,
                     ReceivedDate = purchase.PurchaseDate,
-                    UnitCost = Math.Round(line.UnitPrice / line.Factor, 6, MidpointRounding.AwayFromZero),
+                    UnitCost = Math.Round(line.UnitPrice / line.Factor, 8, MidpointRounding.AwayFromZero),
                     BatchNo = line.BatchNo,
                     ExpiryDate = line.ExpiryDate
                 };

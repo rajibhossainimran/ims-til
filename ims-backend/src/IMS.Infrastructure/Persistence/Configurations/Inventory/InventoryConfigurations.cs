@@ -11,7 +11,7 @@ namespace IMS.Infrastructure.Persistence.Configurations.Inventory
             builder.ToTable("stock_lots");
             builder.Property(x => x.LotNo).HasMaxLength(80);
             builder.Property(x => x.BatchNo).HasMaxLength(100);
-            builder.Property(x => x.UnitCost).HasPrecision(18, 6);
+            builder.Property(x => x.UnitCost).HasPrecision(18, 8);
             builder.HasIndex(x => x.LotNo).IsUnique();
             // A purchase line can become stock only once.
             builder.HasIndex(x => x.PurchaseItemId).IsUnique();

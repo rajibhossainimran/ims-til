@@ -48,7 +48,7 @@ namespace IMS.Infrastructure.Persistence.Configurations.Purchasing
             builder.Property(x => x.Quantity).HasPrecision(18, 3);
             builder.Property(x => x.Factor).HasPrecision(18, 3);
             builder.Property(x => x.BaseQuantity).HasPrecision(18, 3);
-            builder.Property(x => x.UnitPrice).HasPrecision(18, 4);
+            builder.Property(x => x.UnitPrice).HasPrecision(18, 8);
             builder.Property(x => x.LineTotal).HasPrecision(18, 2);
             builder.Property(x => x.BatchNo).HasMaxLength(100);
             builder.HasOne(x => x.Purchase).WithMany(x => x.Items).HasForeignKey(x => x.PurchaseId).OnDelete(DeleteBehavior.Cascade);

@@ -50,7 +50,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
             RuleForEach(x => x.Items).ChildRules(line =>
             {
                 line.RuleFor(l => l.Quantity).GreaterThan(0).LessThan(1_000_000_000).PrecisionScale(18, 3, true);
-                line.RuleFor(l => l.UnitPrice).GreaterThanOrEqualTo(0).LessThan(1_000_000_000).PrecisionScale(18, 4, true);
+                line.RuleFor(l => l.UnitPrice).GreaterThanOrEqualTo(0).LessThan(1_000_000_000).PrecisionScale(18, 8, true);
                 line.RuleFor(l => l.BatchNo).MaximumLength(100);
                 line.RuleFor(l => l.SerialNumbers).NotNull();
                 line.RuleForEach(l => l.SerialNumbers).NotEmpty().MaximumLength(100);

@@ -322,5 +322,23 @@ namespace IMS.Application.Tests.Handlers
             Assert.False(Valid(ApprovalAction.Rejected));
             Assert.False(Valid(ApprovalAction.Submitted));
         }
+
+        [Fact]
+        public async Task UnitPrice_AllowsEightDecimals_AndRejectsNine()
+        {
+            var validator = new SavePurchaseCommandValidator();
+            Assert.True(validator.Validate(Command(Line(_cable, 50, 1000.66666666m))).IsValid);
+            Assert.False(validator.Validate(Command(Line(_cable, 50, 1000.666666666m))).IsValid);
+
+            var id = await Save(Command(Line(_cable, 50, 1000.66666666m)));
+            Assert.Equal(1000.66666666m, Get(id).Items.Single().UnitPrice);
+
+            await Submit(id);
+            ActAs(_manager);
+            await Decide(id);
+            ActAs(_director);
+            Assert.Equal(PurchaseStatus.Approved, await Decide(id));
+            Assert.Equal(1000.66666666m, _context.StockLots.Single().UnitCost);
+        }
     }
 }

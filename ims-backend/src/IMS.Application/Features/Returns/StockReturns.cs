@@ -63,7 +63,7 @@ namespace IMS.Application.Features.Returns
                     .WithMessage("Condition must be good or damaged.");
                 line.RuleFor(l => l.SerialNumbers).NotNull();
                 line.RuleFor(l => l.Remarks).MaximumLength(1000);
-                line.RuleFor(l => l.UnitCost).GreaterThanOrEqualTo(0).PrecisionScale(18, 6, true);
+                line.RuleFor(l => l.UnitCost).GreaterThanOrEqualTo(0).PrecisionScale(18, 8, true);
             });
             RuleForEach(x => x.Items).Must(l => l.ItemId != null && l.UnitCost != null)
                 .When(x => x.Source == ReturnSource.External).WithMessage("Choose the item and its price.");

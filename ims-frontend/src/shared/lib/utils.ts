@@ -6,7 +6,7 @@ export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs))
 // South Asian grouping: 4,77,464.68
 const quantity = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 })
 const money = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const price = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+const price = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 8 })
 
 export const fmtQty = (value: number) => quantity.format(value)
 export const fmtMoney = (value: number) => money.format(value)

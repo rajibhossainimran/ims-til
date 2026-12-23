@@ -15,8 +15,9 @@ namespace IMS.Domain.Entities.Purchasing
     public class Purchase : Entity, IAuditableEntity
     {
         public string ReferenceNo { get; set; } = string.Empty;
-        public long SupplierId { get; set; }
-        public Supplier Supplier { get; set; } = null!;
+        /// <summary>Empty when every line names its own supplier.</summary>
+        public long? SupplierId { get; set; }
+        public Supplier? Supplier { get; set; }
         public string? SupplierInvoiceNo { get; set; }
 
         /// <summary>Bought for a project: the stock goes to that project's store instead of the Main Store.</summary>

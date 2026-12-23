@@ -58,7 +58,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
             {
                 var search = request.Search.Trim().ToLower();
                 query = query.Where(p => p.ReferenceNo.ToLower().Contains(search)
-                    || p.Supplier.Name.ToLower().Contains(search)
+                    || (p.Supplier != null && p.Supplier.Name.ToLower().Contains(search))
                     || p.Items.Any(i => i.Supplier != null && i.Supplier.Name.ToLower().Contains(search))
                     || (p.SupplierInvoiceNo != null && p.SupplierInvoiceNo.ToLower().Contains(search)));
             }
@@ -140,7 +140,8 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                     EditCount = p.EditCount,
                     ReferenceNo = p.ReferenceNo,
                     SupplierId = p.SupplierId,
-                    SupplierName = p.Supplier.Name,
+                    SupplierName = p.Supplier != null ? p.Supplier.Name
+                        : p.Items.Select(i => i.SupplierId).Distinct().Count() > 1 ? "Several suppliers" : p.Items.Select(i => i.Supplier!.Name).FirstOrDefault() ?? "",
                     SupplierInvoiceNo = p.SupplierInvoiceNo,
                     ProjectStoreId = p.ProjectStoreId,
                     ProjectName = p.ProjectStore != null ? p.ProjectStore.Name : null,
@@ -161,7 +162,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                         UnitId = i.UnitId,
                         UnitName = i.Unit.Name,
                         SupplierId = i.SupplierId,
-                        SupplierName = i.Supplier != null ? i.Supplier.Name : p.Supplier.Name,
+                        SupplierName = i.Supplier != null ? i.Supplier.Name : p.Supplier!.Name,
                         Quantity = i.Quantity,
                         BaseQuantity = i.BaseQuantity,
                         BaseUnitName = i.Item.BaseUnit.Name,
@@ -310,7 +311,8 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
             Id = p.Id,
             ReferenceNo = p.ReferenceNo,
             SupplierId = p.SupplierId,
-            SupplierName = p.Supplier.Name,
+            SupplierName = p.Supplier != null ? p.Supplier.Name
+                : p.Items.Select(i => i.SupplierId).Distinct().Count() > 1 ? "Several suppliers" : p.Items.Select(i => i.Supplier!.Name).FirstOrDefault() ?? "",
             SupplierInvoiceNo = p.SupplierInvoiceNo,
             ProjectStoreId = p.ProjectStoreId,
             ProjectName = p.ProjectStore != null ? p.ProjectStore.Name : null,

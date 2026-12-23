@@ -84,9 +84,9 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
         </>} />
       <Card className="mb-5">
         <div className="grid gap-4 md:grid-cols-3">
-          <Field group label="Supplier" required error={errors.supplierId?.message}>
-            <Controller control={control} name="supplierId" rules={{ required: 'Supplier is required' }} render={({ field }) => (
-              <Picker label="Supplier" value={field.value} onChange={field.onChange} options={lookups.suppliers.map((s) => ({ value: s.id, label: s.name }))} />
+          <Field group label="Supplier" hint={headerSupplier ? undefined : 'Optional. Leave empty to choose a supplier on each line.'}>
+            <Controller control={control} name="supplierId" render={({ field }) => (
+              <Picker label="Supplier" clearable value={field.value} onChange={field.onChange} options={lookups.suppliers.map((s) => ({ value: s.id, label: s.name }))} />
             )} />
           </Field>
           <Field label="Supplier invoice number"><Input maxLength={100} {...register('supplierInvoiceNo')} />
@@ -105,7 +105,7 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
         </div>
       </Card>
 
-      <Card title="Items" flush actions={<Button size="sm" variant="outline" icon={<Plus className="size-3.5" />} onClick={() => lines.append({ ...emptyLine })}>Add item</Button>}>
+      <Card title="Items" flush>
         <div className="divide-y divide-line">
           {lines.fields.map((f, i) => {
             const line = items[i] ?? emptyLine
@@ -125,10 +125,11 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
                   )} />
                   {item && <span className="mt-1.5 block"><CategoryBadge name={item.categoryName} /></span>}
                 </Field>
-                <Field group label="Supplier" className="col-span-2 min-w-0 md:col-span-3 xl:col-span-1">
-                  <Controller control={control} name={`items.${i}.supplierId`} render={({ field }) => (
+                <Field group label="Supplier" required={!headerSupplier} error={error?.supplierId?.message} className="col-span-2 min-w-0 md:col-span-3 xl:col-span-1">
+                  <Controller control={control} name={`items.${i}.supplierId`}
+                    rules={{ validate: (v, form) => v != null || form.supplierId != null || 'Choose the supplier' }} render={({ field }) => (
                     <Picker label={`Supplier of line ${i + 1}`} clearable value={field.value} onChange={field.onChange}
-                      placeholder={headerSupplier ? `Same: ${headerSupplier}` : 'Same as the purchase'}
+                      placeholder={headerSupplier ? `Same: ${headerSupplier}` : 'Choose supplier'}
                       options={lookups.suppliers.map((s) => ({ value: s.id, label: s.name }))} />
                   )} />
                 </Field>
@@ -164,6 +165,9 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
               </div>
             )
           })}
+        </div>
+        <div className="border-t border-line px-4 py-3 sm:px-5">
+          <Button size="sm" variant="outline" icon={<Plus className="size-3.5" />} onClick={() => lines.append({ ...emptyLine })}>Add item</Button>
         </div>
         <div className="flex items-center justify-between border-t-2 border-line px-4 py-4 sm:px-5">
           <span className="text-muted">{lines.fields.length} {lines.fields.length === 1 ? 'line' : 'lines'}</span>

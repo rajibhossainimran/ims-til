@@ -1047,7 +1047,7 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Property<long?>("SubmittedBy")
                         .HasColumnType("bigint");
 
-                    b.Property<long>("SupplierId")
+                    b.Property<long?>("SupplierId")
                         .HasColumnType("bigint");
 
                     b.Property<string>("SupplierInvoiceNo")
@@ -2009,8 +2009,7 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.HasOne("IMS.Domain.Entities.Purchasing.Supplier", "Supplier")
                         .WithMany()
                         .HasForeignKey("SupplierId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ProjectStore");
 

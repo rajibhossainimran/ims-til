@@ -5,6 +5,7 @@ using IMS.Application.Features.Imports;
 using IMS.Application.Features.Inventory;
 using IMS.Application.Features.Purchasing.PurchaseApprovals.Commands;
 using IMS.Application.Features.Purchasing.Purchases.Commands;
+using IMS.Application.Features.Purchasing.Purchases.Queries;
 using IMS.Domain.Entities.Approvals;
 using IMS.Domain.Entities.Catalog;
 using IMS.Domain.Entities.Identity;
@@ -232,12 +233,35 @@ namespace IMS.Integration.Tests
             Assert.Equal(1520, lots.Sum(b => b.Quantity * b.Lot.UnitCost));
 
             // The ledger says where the stock came from.
-            var supplier = await _context.Purchases.Where(p => p.Id == id).Select(p => p.Supplier.Name).SingleAsync();
+            var supplier = await _context.Purchases.Where(p => p.Id == id).Select(p => p.Supplier!.Name).SingleAsync();
             _user.UserId = _adminId;
             var ledger = await new GetStockLedgerQueryHandler(_context, Access)
                 .Handle(new GetStockLedgerQuery { StoreId = _mainId, MovementType = StockMovementType.PurchaseIn }, default);
             Assert.Equal(2, ledger.Items.Count);
             Assert.All(ledger.Items, e => Assert.Equal(supplier, e.Party));
+        }
+
+        [PostgresFact]
+        public async Task Purchase_WithoutHeaderSupplier_TakesEachLinesSupplier()
+        {
+            var a = new Supplier { Name = $"A{Guid.NewGuid():N}" };
+            var b = new Supplier { Name = $"B{Guid.NewGuid():N}" };
+            _context.AddRange(a, b);
+            await _context.SaveChangesAsync();
+            _user.UserId = _adminId;
+            var lineA = Cable(2, 10); lineA.SupplierId = a.Id;
+            var lineB = Cable(3, 11); lineB.SupplierId = b.Id;
+            var id = await new SavePurchaseCommandHandler(_context, new DocumentNumberService(_context), _user)
+                .Handle(new SavePurchaseCommand { PurchaseDate = new DateOnly(2026, 3, 1), Items = [lineA, lineB] }, default);
+
+            var purchase = await new GetPurchaseByIdQueryHandler(_context, _user).Handle(new GetPurchaseByIdQuery { Id = id }, default);
+            Assert.Null(purchase.SupplierId);
+            Assert.Equal("Several suppliers", purchase.SupplierName);
+            Assert.Equal([a.Name, b.Name], purchase.Items.Select(i => i.SupplierName));
+
+            // A line without a supplier needs the purchase's.
+            var missing = new SavePurchaseCommandValidator().Validate(new SavePurchaseCommand { PurchaseDate = new DateOnly(2026, 3, 1), Items = [lineA, Cable(1, 1)] });
+            Assert.Contains(missing.Errors, e => e.ErrorMessage.Contains("supplier on every line"));
         }
 
         [PostgresFact]

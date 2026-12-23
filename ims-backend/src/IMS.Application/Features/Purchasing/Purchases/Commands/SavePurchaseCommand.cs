@@ -16,7 +16,8 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
 
         /// <summary>On update, the version that was read; a newer version on the server is not overwritten.</summary>
         public int Version { get; set; }
-        public long SupplierId { get; set; }
+        /// <summary>Empty when every line names its own supplier.</summary>
+        public long? SupplierId { get; set; }
         public string? SupplierInvoiceNo { get; set; }
 
         /// <summary>Buy for this project; empty buys for the Main Store.</summary>
@@ -51,6 +52,8 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                 .Must(d => d.Year >= 2000 && d <= DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)))
                 .WithMessage("Purchase date is missing or in the future.");
             RuleFor(x => x.Items).NotEmpty().Must(i => i == null || i.Count <= 500).WithMessage("At most 500 lines are allowed.");
+            RuleFor(x => x.Items).Must(i => i.All(l => l.SupplierId != null)).When(x => x.SupplierId == null && x.Items != null)
+                .WithMessage("Choose the supplier of the purchase, or a supplier on every line.");
             RuleForEach(x => x.Items).ChildRules(line =>
             {
                 line.RuleFor(l => l.Quantity).GreaterThan(0).LessThan(1_000_000_000).PrecisionScale(18, 3, true);
@@ -96,7 +99,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                     throw new BadRequestException("The purchase was changed by someone else. Please reload and try again.");
             }
 
-            if (!await _context.Suppliers.AnyAsync(s => s.Id == request.SupplierId && s.IsActive, cancellationToken))
+            if (request.SupplierId != null && !await _context.Suppliers.AnyAsync(s => s.Id == request.SupplierId && s.IsActive, cancellationToken))
                 throw new BadRequestException("Supplier does not exist or is inactive.");
 
             if (request.ProjectStoreId != null &&
@@ -105,7 +108,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
 
             var invoiceNo = string.IsNullOrWhiteSpace(request.SupplierInvoiceNo)
                 ? null : request.SupplierInvoiceNo.Trim().ToUpperInvariant();
-            if (invoiceNo != null && await _context.Purchases.AnyAsync(p => p.Id != request.Id
+            if (invoiceNo != null && request.SupplierId != null && await _context.Purchases.AnyAsync(p => p.Id != request.Id
                     && p.SupplierId == request.SupplierId && p.SupplierInvoiceNo == invoiceNo
                     && p.Status != PurchaseStatus.Rejected, cancellationToken))
                 throw new BadRequestException("This supplier invoice number is already entered.");
@@ -167,7 +170,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                     if (!string.Equals(previous, updated, StringComparison.Ordinal))
                         changes.Add((field, previous, updated));
                 }
-                AddChange("Supplier", oldSupplierId?.ToString(), purchase.SupplierId.ToString());
+                AddChange("Supplier", oldSupplierId?.ToString(), purchase.SupplierId?.ToString());
                 AddChange("Supplier invoice number", oldInvoiceNo, purchase.SupplierInvoiceNo);
                 AddChange("Project", oldProjectStoreId?.ToString(), purchase.ProjectStoreId?.ToString());
                 AddChange("Purchase date", oldPurchaseDate?.ToString("yyyy-MM-dd"), purchase.PurchaseDate.ToString("yyyy-MM-dd"));

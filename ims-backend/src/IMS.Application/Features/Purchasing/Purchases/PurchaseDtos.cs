@@ -6,7 +6,7 @@ namespace IMS.Application.Features.Purchasing.Purchases
     {
         public long Id { get; set; }
         public string ReferenceNo { get; set; } = string.Empty;
-        public long SupplierId { get; set; }
+        public long? SupplierId { get; set; }
         public string SupplierName { get; set; } = string.Empty;
         public string? SupplierInvoiceNo { get; set; }
 

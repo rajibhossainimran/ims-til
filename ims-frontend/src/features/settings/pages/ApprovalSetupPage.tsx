@@ -67,7 +67,7 @@ function StepsCard({ type, title, text }: (typeof documents)[number]) {
   )
 }
 
-/** The people a stock issuer may choose from to approve the Active items of a voucher. */
+/** The people a stock issuer may choose from to approve the Active items*/
 function IssueApproversCard() {
   const { can } = usePermissions()
   const { users } = useLookups()

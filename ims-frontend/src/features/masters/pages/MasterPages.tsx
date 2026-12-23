@@ -59,5 +59,5 @@ export const SuppliersPage = () => (
     title="Suppliers" singular="Supplier" url="/suppliers" module="SUPPLIER" deletable description="Companies you buy from."
     columns={[name, { header: 'Contact', cell: (r) => r.contactPerson || '-' }, { header: 'Phone', cell: (r) => r.phone || '-' }, { header: 'Email', cell: (r) => r.email || '-' }, active]}
     fields={[{ ...nameField, full: true }, { name: 'contactPerson', label: 'Contact person' }, { name: 'phone', label: 'Phone', maxLength: 30 },
-      { name: 'email', label: 'Email', type: 'email', full: true }, { name: 'address', label: 'Address', type: 'textarea' }]} />
+      { name: 'email', label: 'Email', type: 'email', full: true }, { name: 'address', label: 'Address', type: 'textarea' }]} duplicateFields={['name']} />
 )

@@ -13,6 +13,7 @@ namespace IMS.Domain.Constants
         public const string Item = "ITEM";
         public const string Unit = "UNIT";
         public const string Supplier = "SUPPLIER";
+        public const string Brand = "BRAND";
         public const string Purchase = "PURCHASE";
         public const string MainStore = "MAIN_STORE";
         public const string StockIssue = "STOCK_ISSUE";
@@ -65,6 +66,7 @@ namespace IMS.Domain.Constants
             [PermissionModules.Item] = [.. Crud, PermissionActions.ChangeCategory],
             [PermissionModules.Unit] = Crud,
             [PermissionModules.Supplier] = Crud,
+            [PermissionModules.Brand] = Crud,
             [PermissionModules.Purchase] = [.. Crud, PermissionActions.Submit],
             [PermissionModules.MainStore] = [PermissionActions.View],
             [PermissionModules.StockIssue] = Voucher,

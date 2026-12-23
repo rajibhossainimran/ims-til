@@ -7,6 +7,7 @@ namespace IMS.Domain.Entities.Identity
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
         public bool IsSystemRole { get; set; }
+        public int? PurchaseEditLimit { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();

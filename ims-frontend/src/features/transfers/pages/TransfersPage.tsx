@@ -6,7 +6,7 @@ import { Badge, Card, Empty, Loaded, PageHeader, Pagination, StatusBadge, Table,
 import { Input, SearchInput, Select } from '@/components/ui/form'
 import { issuableStores, storeLabel, useDebounced, useGet, useLookups } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
-import { fmtDate, fmtDateTime, humanize } from '@/shared/lib/utils'
+import { fmtDate, humanize } from '@/shared/lib/utils'
 import type { Paged } from '@/shared/types'
 import { kindOf, type Kind } from '../config'
 import { viewColumn } from '@/components/common/ViewColumn'
@@ -14,13 +14,13 @@ import { TransferPanel } from '@/features/approvals/components/TransferPanel'
 import { usePageSize } from '@/hooks/usePageSize'
 import { receiverOf, transferStatuses, type TransferRow } from '../types'
 
-export const transferColumns = (linkTo: (row: TransferRow) => string): Column<TransferRow>[] => [
+export const transferColumns = (linkTo: (row: TransferRow) => string, includeRemarks = false): Column<TransferRow>[] => [
   { header: 'Voucher', cell: (r) => <Link to={linkTo(r)} className="font-semibold text-brand hover:underline">{r.voucherNo}</Link> },
   { header: 'From', cell: (r) => r.fromStoreName },
   { header: 'To', cell: (r) => <span className="font-medium text-ink">{receiverOf(r)}</span> },
   { header: 'Lines', num: true, cell: (r) => r.lineCount },
   { header: 'Created', cell: (r) => <span className="whitespace-nowrap">{fmtDate(r.createdAt)}</span> },
-  { header: 'Dispatched', cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.dispatchedAt)}</span> },
+  ...(includeRemarks ? [{ header: 'Remarks', cell: (r) => <span className="block max-w-56 truncate" title={r.remarks ?? ''}>{r.remarks || '-'}</span> } as Column<TransferRow>] : []),
   { header: 'Status', cell: (r) => <span className="flex flex-wrap items-center gap-1.5"><StatusBadge status={r.status} />{r.pendingLines > 0 && <Badge tone="transit">{r.pendingLines} waiting approval</Badge>}</span> },
 ]
 
@@ -57,7 +57,7 @@ export function TransfersPage({ kind, project = false }: { kind: Kind; project?:
           <Input aria-label="To date" title="Created up to" type="date" className="w-40" value={dates.to} min={dates.from || undefined} onChange={(e) => { setDates({ ...dates, to: e.target.value }); setPage(1) }} />
         </div>}>
         <Loaded query={query}>{(data) => <>
-          <Table rows={data.items} rowKey={(r) => r.id} empty={<Empty title="No vouchers found" />} columns={[...transferColumns((r) => `${k.route}/${r.id}`), viewColumn<TransferRow>((r) => setViewing(r.id))]} />
+          <Table rows={data.items} rowKey={(r) => r.id} empty={<Empty title="No vouchers found" />} columns={[...transferColumns((r) => `${k.route}/${r.id}`, kind === 'issue'), viewColumn<TransferRow>((r) => setViewing(r.id))]} />
           <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage}
             pageSize={pageSize} onPageSize={(n) => { setPageSize(n); setPage(1) }} />
         </>}</Loaded>

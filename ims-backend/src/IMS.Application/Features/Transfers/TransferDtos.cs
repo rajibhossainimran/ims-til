@@ -21,6 +21,7 @@ namespace IMS.Application.Features.Transfers
         public string? ApproverName { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? DispatchedAt { get; set; }
+        public string? Remarks { get; set; }
     }
 
     /// <summary>The voucher: sender, receiver, lines and their delivery state.</summary>
@@ -30,7 +31,6 @@ namespace IMS.Application.Features.Transfers
         public long? ToStoreId { get; set; }
         public long? RecipientUserId { get; set; }
         public long? RecipientDepartmentId { get; set; }
-        public string? Remarks { get; set; }
         public string? CreatedByName { get; set; }
         public string? DispatchedByName { get; set; }
         public bool NeedsApproval { get; set; }
@@ -40,6 +40,19 @@ namespace IMS.Application.Features.Transfers
         public List<TransferItemDto> Items { get; set; } = new();
         public List<PurchaseApprovalStepDto> ApprovalSteps { get; set; } = new();
         public List<ReceiptDto> Receipts { get; set; } = new();
+        public List<TransferEditHistoryDto> EditHistory { get; set; } = new();
+        public int EditCount { get; set; }
+        public int EditLimit { get; set; }
+        public int RemainingEdits { get; set; }
+    }
+
+    public class TransferEditHistoryDto
+    {
+        public string ItemName { get; set; } = string.Empty;
+        public decimal OldQuantity { get; set; }
+        public decimal NewQuantity { get; set; }
+        public string? EditedByName { get; set; }
+        public DateTime EditedAt { get; set; }
     }
 
     public class TransferItemDto

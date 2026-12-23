@@ -31,6 +31,11 @@ namespace IMS.Domain.Entities.Purchasing
         public long? SubmittedBy { get; set; }
         public long? LastEditedBy { get; set; }
         public DateTime? ApprovedAt { get; set; }
+        public int EditCount { get; set; }
+        public DateTime? DispatchedAt { get; set; }
+        public long? DispatchedBy { get; set; }
+        public DateTime? ReceivedAt { get; set; }
+        public long? ReceivedBy { get; set; }
 
         /// <summary>Concurrency token: raised on every change so parallel edits and decisions cannot both win.</summary>
         public int Version { get; set; }
@@ -42,8 +47,27 @@ namespace IMS.Domain.Entities.Purchasing
 
         public ICollection<PurchaseItem> Items { get; set; } = new List<PurchaseItem>();
         public ICollection<PurchaseDocument> Documents { get; set; } = new List<PurchaseDocument>();
+        public ICollection<PurchaseEditHistory> EditHistory { get; set; } = new List<PurchaseEditHistory>();
 
         public bool IsEditable => Status is PurchaseStatus.Draft or PurchaseStatus.Returned;
+    }
+
+    public class PurchaseEditHistory : Entity
+    {
+        public long PurchaseId { get; set; }
+        public Purchase Purchase { get; set; } = null!;
+        public string FieldName { get; set; } = string.Empty;
+        public string? PreviousValue { get; set; }
+        public string? UpdatedValue { get; set; }
+        public long EditedBy { get; set; }
+        public string EditedByName { get; set; } = string.Empty;
+        public DateTime EditedAt { get; set; }
+    }
+
+    public class ApplicationSetting : Entity
+    {
+        public string Key { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
     }
 
     public class PurchaseItem : Entity
@@ -67,6 +91,7 @@ namespace IMS.Domain.Entities.Purchasing
 
         public string? BatchNo { get; set; }
         public DateOnly? ExpiryDate { get; set; }
+        public string? Remarks { get; set; }
         public List<string> SerialNumbers { get; set; } = new();
     }
 

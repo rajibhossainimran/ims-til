@@ -25,7 +25,7 @@ export function PurchaseDetailPage() {
 }
 
 function Detail({ purchase: p }: { purchase: Purchase }) {
-  const { can } = usePermissions()
+  const { user, can } = usePermissions()
   const navigate = useNavigate()
   const file = useRef<HTMLInputElement>(null)
   const [asking, setAsking] = useState<'submit' | 'delete' | null>(null)
@@ -33,8 +33,12 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
   const { open, preview } = useFilePreview()
   const view = (d: { id: number; fileName: string }) => open({ name: d.fileName, url: `${url}/invoices/${d.id}` })
   const base = purchaseRoute(p)
-  const editable = p.status === 'Draft' || p.status === 'Returned'
+  const editable = p.status === 'Draft' || p.status === 'Returned' || p.status === 'Dispatched'
+  const dispatchedEdit = p.status === 'Dispatched' && (can('PURCHASE', 'UPDATE') || !!user?.isSuperAdmin)
+  const editEnabled = (p.status === 'Draft' || p.status === 'Returned' || dispatchedEdit) && p.remainingEdits > 0
   const submit = useAction((remarks: string) => api.post(`${url}/submit`, { remarks }), { success: 'Submitted for approval', onDone: () => setAsking(null) })
+  const dispatch = useAction(() => api.post(`${url}/dispatch`), { success: 'Purchase dispatched' })
+  const receive = useAction(() => api.post(`${url}/receive`), { success: 'Purchase received' })
   const remove = useAction(() => api.delete(url), { success: 'Purchase deleted', onDone: () => navigate(base, { replace: true }) })
   const removeFile = useAction((docId: number) => api.delete(`${url}/invoices/${docId}`), { success: 'File removed' })
   const upload = useAction(async (chosen: File[]) => {
@@ -57,8 +61,10 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
       <PageHeader back={base} title={<span className="flex flex-wrap items-center gap-3">{p.referenceNo}<StatusBadge status={p.status} /></span>}
         actions={<>
           <PrintButton />
+          {p.status === 'Approved' && can('PURCHASE', 'UPDATE') && <Button variant="outline" loading={dispatch.isPending} onClick={() => dispatch.mutate(undefined)}>Dispatch</Button>}
+          {p.status === 'Dispatched' && !!user?.isSuperAdmin && <Button loading={receive.isPending} onClick={() => receive.mutate(undefined)}>Receive</Button>}
           {editable && can('PURCHASE', 'DELETE') && p.approvalSteps.length === 0 && <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={() => setAsking('delete')}>Delete</Button>}
-          {editable && can('PURCHASE', 'UPDATE') && <LinkButton variant="outline" to={`${base}/${p.id}/edit`} icon={<Pencil className="size-4" />}>Edit</LinkButton>}
+          {editEnabled && can('PURCHASE', 'UPDATE') && <LinkButton variant="outline" to={`${base}/${p.id}/edit`} icon={<Pencil className="size-4" />}>Edit</LinkButton>}
           {editable && can('PURCHASE', 'SUBMIT') && <Button icon={<Send className="size-4" />} onClick={() => setAsking('submit')}>Submit</Button>}
           {p.status === 'Submitted' && <DecisionBar baseUrl="/purchases" id={p.id} version={p.version} />}
         </>} />
@@ -76,10 +82,11 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
               {r.batchNo && <span className="block text-xs">Batch {r.batchNo}{r.expiryDate && `, expires ${fmtDate(r.expiryDate)}`}</span>}
               {r.serialNumbers.length > 0 && <span className="block max-w-md text-xs break-words">Serials: {r.serialNumbers.join(', ')}</span>}
             </> },
+            { header: 'Remarks', cell: (r) => <span className="whitespace-pre-wrap">{r.remarks || '-'}</span> },
             { header: 'Quantity', num: true, cell: (r) => <>{fmtQty(r.quantity)} {r.unitName}{r.unitName !== r.baseUnitName && <span className="block text-xs text-muted">{fmtQty(r.baseQuantity)} {r.baseUnitName}</span>}</> },
             { header: 'Unit price', num: true, cell: (r) => fmtPrice(r.unitPrice) },
             { header: 'Total (৳)', num: true, cell: (r) => fmtMoney(r.lineTotal) },
-          ]} footer={<tr><td className="px-4 py-3" colSpan={3}>Total</td><td className="num px-4 py-3">{fmtMoney(p.totalAmount)}</td></tr>} />
+          ]} footer={<tr><td className="px-4 py-3" colSpan={4}>Total</td><td className="num px-4 py-3">{fmtMoney(p.totalAmount)}</td></tr>} />
         </Card>
         <Signatures labels={['Prepared by', 'Checked by', 'Approved by']} />
         <div className="no-print grid items-start gap-5 lg:grid-cols-2">
@@ -103,6 +110,10 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
           </Card>
           <HistoryCard url={`${url}/history`} />
         </div>
+        <Card title="Purchase edit history">
+          <PurchaseEditHistory purchaseId={p.id} />
+          <p className="mt-3 text-xs text-muted">Edits used: {p.editCount} / {p.editLimit} · Remaining: {p.remainingEdits}</p>
+        </Card>
       </div>
       {preview}
       <ConfirmDialog open={asking === 'submit'} onClose={() => setAsking(null)} title="Submit for approval" confirmLabel="Submit" remarks="optional" loading={submit.isPending}
@@ -111,4 +122,26 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
         message={<>Delete <b>{p.referenceNo}</b> and its files?</>} onConfirm={() => remove.mutate(undefined)} />
     </>
   )
+}
+
+interface PurchaseEditHistoryEntry {
+  fieldName: string; previousValue: string | null; updatedValue: string | null; editedByName: string; editedAt: string
+}
+
+function PurchaseEditHistory({ purchaseId }: { purchaseId: number }) {
+  const query = useGet<PurchaseEditHistoryEntry[]>(`/purchases/${purchaseId}/edit-history`)
+  return <Loaded query={query}>{(entries) => entries.length === 0 ? (
+    <p className="text-muted">No purchase field edits recorded.</p>
+  ) : (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-muted">{['Field', 'Previous value', 'Updated value', 'Edited by', 'Date & time'].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}</tr></thead>
+        <tbody>{entries.map((e, i) => (
+          <tr key={`${e.editedAt}-${i}`} className="border-t border-line">
+            <td className="px-3 py-2 font-medium">{e.fieldName}</td><td className="px-3 py-2">{e.previousValue ?? '—'}</td><td className="px-3 py-2">{e.updatedValue ?? '—'}</td><td className="px-3 py-2">{e.editedByName}</td><td className="whitespace-nowrap px-3 py-2">{fmtDateTime(e.editedAt)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  )}</Loaded>
 }

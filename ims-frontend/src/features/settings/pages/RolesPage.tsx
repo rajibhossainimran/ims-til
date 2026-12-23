@@ -9,8 +9,9 @@ import { useAction, useGet } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
 import { humanize } from '@/shared/lib/utils'
+import { DuplicateWarning } from '@/components/common/DuplicateWarning'
 
-interface Role { id: number; name: string; description: string | null; isSystemRole: boolean; userCount: number; permissionIds: number[] }
+interface Role { id: number; name: string; description: string | null; isSystemRole: boolean; purchaseEditLimit: number | null; userCount: number; permissionIds: number[] }
 interface Permission { id: number; module: string; action: string; code: string }
 
 export function RolesPage() {
@@ -37,22 +38,23 @@ export function RolesPage() {
           ]} />
         )}</Loaded>
       </Card>
-      {editing && <RoleDialog role={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <RoleDialog role={editing === 'new' ? null : editing} roles={query.data ?? []} onClose={() => setEditing(null)} />}
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} danger title="Delete role" confirmLabel="Delete" loading={remove.isPending}
         message={<>Delete <b>{deleting?.name}</b>? A role used by users or approvals cannot be deleted.</>} onConfirm={() => deleting && remove.mutate(deleting)} />
     </>
   )
 }
 
-function RoleDialog({ role, onClose }: { role: Role | null; onClose: () => void }) {
+function RoleDialog({ role, roles, onClose }: { role: Role | null; roles: Role[]; onClose: () => void }) {
   const { can } = usePermissions()
   const permissions = useGet<Permission[]>('/roles/permissions').data
   const [name, setName] = useState(role?.name ?? '')
   const [description, setDescription] = useState(role?.description ?? '')
+  const [purchaseEditLimit, setPurchaseEditLimit] = useState(role?.purchaseEditLimit?.toString() ?? '')
   const [selected, setSelected] = useState(() => new Set(role?.permissionIds))
   const modules = useMemo(() => Map.groupBy(permissions ?? [], (p) => p.module), [permissions])
   const save = useAction(() => {
-    const body = { name, description, permissionIds: [...selected] }
+    const body = { name, description, purchaseEditLimit: purchaseEditLimit === '' ? null : Number(purchaseEditLimit), permissionIds: [...selected] }
     return role ? api.put(`/roles/${role.id}`, body) : api.post('/roles', body)
   }, { success: 'Role saved', onDone: onClose })
 
@@ -65,10 +67,15 @@ function RoleDialog({ role, onClose }: { role: Role | null; onClose: () => void 
 
   return (
     <Dialog open onClose={onClose} wide title={role ? `Edit ${role.name}` : 'New role'} description={`${selected.size} permissions selected`}
-      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={!name.trim()} loading={save.isPending} onClick={() => save.mutate(undefined)}>Save</Button></>}>
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button>      <Button disabled={!name.trim() || (purchaseEditLimit !== '' && (!/^\d+$/.test(purchaseEditLimit) || Number(purchaseEditLimit) > 100))} loading={save.isPending} onClick={() => save.mutate(undefined)}>Save</Button></>}>
       <div className="mb-5 grid gap-4 sm:grid-cols-2">
-        <Field label="Role name" required><Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Role name" required><Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          <DuplicateWarning value={name} candidates={roles.filter((r) => r.id !== role?.id).map((r) => r.name)} />
+        </Field>
         <Field label="Description"><Input value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} /></Field>
+        {!role?.isSystemRole && <Field label="Purchase edit limit" hint="Maximum times users with this role can edit a purchase. Leave blank for no role-specific limit." className="sm:col-span-2">
+          <Input type="number" min={0} max={100} value={purchaseEditLimit} onChange={(e) => setPurchaseEditLimit(e.target.value)} />
+        </Field>}
       </div>
       {!permissions ? <Loader /> : (
         <div className="divide-y divide-line rounded-lg border border-line">

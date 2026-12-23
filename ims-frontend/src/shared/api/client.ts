@@ -95,6 +95,8 @@ apiClient.interceptors.response.use(
     const fallback =
       status === 403 ? 'You do not have permission to do this.'
       : status === 429 ? 'Too many attempts. Please wait a minute.'
+      : status === 404 ? 'The record or API endpoint was not found. Restart the API server and try again.'
+      : status && status >= 500 ? 'The API could not save this change. Restart the API server and check its log for the error.'
       : !error.response ? 'The server cannot be reached.'
       : 'Something went wrong. Please try again.'
     return Promise.reject({ message: data?.message || fieldErrors || fallback, status } satisfies ApiError)

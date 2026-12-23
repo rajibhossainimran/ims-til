@@ -1,3 +1,0 @@
-# Shell scripts and server config must keep Linux line endings, even when committed from Windows.
-*.sh text eol=lf
-deploy/linux/* text eol=lf

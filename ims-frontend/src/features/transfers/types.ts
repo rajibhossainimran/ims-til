@@ -8,7 +8,7 @@ export type LineApproval = 'NotRequired' | 'Pending' | 'Approved' | 'Rejected'
 export interface TransferRow {
   id: number; type: 'StockIssue' | 'Distribution'; voucherNo: string; status: TransferStatus; version: number
   fromStoreName: string; toStoreName: string | null; recipientUserName: string | null; recipientDepartmentName: string | null
-  lineCount: number; createdAt: string; dispatchedAt: string | null
+  lineCount: number; createdAt: string; dispatchedAt: string | null; remarks: string | null
   pendingLines: number; approverName: string | null
 }
 
@@ -28,11 +28,14 @@ export interface Receipt {
   id: number; receiptNo: string; receivedAt: string; receivedByName: string | null; remarks: string | null; items: ReceiptLine[]
 }
 
+export interface TransferEditHistory { itemName: string; oldQuantity: number; newQuantity: number; editedByName: string | null; editedAt: string }
+
 export interface Transfer extends TransferRow {
   fromStoreId: number; toStoreId: number | null; recipientUserId: number | null; recipientDepartmentId: number | null
   remarks: string | null; createdByName: string | null; dispatchedByName: string | null; needsApproval: boolean
   approverId: number | null; createdById: number | null; dispatchedById: number | null
-  items: TransferItem[]; approvalSteps: ApprovalStep[]; receipts: Receipt[]
+  items: TransferItem[]; approvalSteps: ApprovalStep[]; receipts: Receipt[]; editHistory: TransferEditHistory[]
+  editCount: number; editLimit: number; remainingEdits: number
 }
 
 export interface AvailableLot {

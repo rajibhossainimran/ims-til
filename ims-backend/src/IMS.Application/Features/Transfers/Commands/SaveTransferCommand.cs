@@ -23,6 +23,7 @@ namespace IMS.Application.Features.Transfers.Commands
         public long? RecipientUserId { get; set; }
         public long? RecipientDepartmentId { get; set; }
         public string? Remarks { get; set; }
+        public DateOnly? IssueDate { get; set; }
 
         /// <summary>Stock issue with Active items: who approves them, from the approver list.</summary>
         public long? ApproverId { get; set; }
@@ -43,6 +44,7 @@ namespace IMS.Application.Features.Transfers.Commands
         {
             RuleFor(x => x.Remarks).MaximumLength(1000);
             RuleFor(x => x.ToStoreId).NotNull().When(x => x.Type == DocumentType.StockIssue);
+            RuleFor(x => x.IssueDate).NotNull().When(x => x.Type == DocumentType.StockIssue);
             RuleFor(x => x.FromStoreId).NotNull().When(x => x.Type == DocumentType.Distribution);
             RuleFor(x => x).Must(x => (x.RecipientUserId == null) != (x.RecipientDepartmentId == null))
                 .When(x => x.Type == DocumentType.Distribution).WithMessage("Select a recipient user or a recipient department.");
@@ -108,6 +110,8 @@ namespace IMS.Application.Features.Transfers.Commands
             transfer.RecipientUserId = isIssue ? null : request.RecipientUserId;
             transfer.RecipientDepartmentId = isIssue ? null : request.RecipientDepartmentId;
             transfer.Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();
+            if (isIssue && request.IssueDate.HasValue)
+                transfer.CreatedAt = request.IssueDate.Value.ToDateTime(TimeOnly.FromDateTime(DateTime.UtcNow), DateTimeKind.Utc);
             transfer.LastEditedBy = _access.UserId;
             transfer.Version++;
 

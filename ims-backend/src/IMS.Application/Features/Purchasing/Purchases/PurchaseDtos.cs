@@ -23,6 +23,9 @@ namespace IMS.Application.Features.Purchasing.Purchases
     public class PurchaseDto : PurchaseListDto
     {
         public int Version { get; set; }
+        public int EditCount { get; set; }
+        public int EditLimit { get; set; }
+        public int RemainingEdits { get; set; }
         public string? Remarks { get; set; }
         public DateTime? ApprovedAt { get; set; }
         public List<PurchaseItemDto> Items { get; set; } = new();
@@ -48,6 +51,7 @@ namespace IMS.Application.Features.Purchasing.Purchases
         public decimal LineTotal { get; set; }
         public string? BatchNo { get; set; }
         public DateOnly? ExpiryDate { get; set; }
+        public string? Remarks { get; set; }
         public List<string> SerialNumbers { get; set; } = new();
     }
 
@@ -75,6 +79,15 @@ namespace IMS.Application.Features.Purchasing.Purchases
         public string UserName { get; set; } = string.Empty;
         public string? Remarks { get; set; }
         public DateTime ActedAt { get; set; }
+    }
+
+    public class PurchaseEditHistoryDto
+    {
+        public string FieldName { get; set; } = string.Empty;
+        public string? PreviousValue { get; set; }
+        public string? UpdatedValue { get; set; }
+        public string EditedByName { get; set; } = string.Empty;
+        public DateTime EditedAt { get; set; }
     }
 
     public class FileDto

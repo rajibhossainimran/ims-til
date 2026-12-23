@@ -26,6 +26,7 @@ namespace IMS.Application.Features.Identity.Roles.Queries
                     Name = r.Name,
                     Description = r.Description,
                     IsSystemRole = r.IsSystemRole,
+                    PurchaseEditLimit = r.PurchaseEditLimit,
                     UserCount = r.UserRoles.Count,
                     PermissionIds = r.RolePermissions.Select(p => p.PermissionId).ToList()
                 })

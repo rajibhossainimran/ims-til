@@ -9,6 +9,7 @@ import { useAction, useGet } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
 import type { Named } from '@/shared/types'
+import { DuplicateWarning } from './DuplicateWarning'
 
 export interface MasterField {
   name: string
@@ -39,10 +40,12 @@ interface Props<T extends Row> {
   fields: MasterField[]
   defaults?: Record<string, unknown>
   deletable?: boolean
+  statusSelect?: boolean
+  duplicateFields?: string[]
 }
 
 /** List, create, edit and delete for a simple master table. */
-export function MasterPage<T extends Row>({ title, description, singular, url, module, columns, fields, defaults, deletable }: Props<T>) {
+export function MasterPage<T extends Row>({ title, description, singular, url, module, columns, fields, defaults, deletable, statusSelect, duplicateFields }: Props<T>) {
   const { can } = usePermissions()
   const query = useGet<T[]>(url)
   const [search, setSearch] = useState('')
@@ -69,7 +72,7 @@ export function MasterPage<T extends Row>({ title, description, singular, url, m
             empty={<Empty title={search ? 'No match' : `No ${title.toLowerCase()} yet`} />} />
         )}</Loaded>
       </Card>
-      <FormDialog key={editing === 'new' ? 'new' : editing?.id} row={editing} onClose={() => setEditing(null)} {...{ singular, url, fields, defaults }} />
+      <FormDialog key={editing === 'new' ? 'new' : editing?.id} row={editing} onClose={() => setEditing(null)} existingRows={query.data ?? []} {...{ singular, url, fields, defaults, statusSelect, duplicateFields }} />
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} danger title={`Delete ${singular.toLowerCase()}`} confirmLabel="Delete"
         message={<>Delete <b>{deleting?.name}</b>? If it is already in use, make it inactive instead.</>}
         loading={remove.isPending} onConfirm={() => deleting && remove.mutate(deleting)} />
@@ -77,10 +80,10 @@ export function MasterPage<T extends Row>({ title, description, singular, url, m
   )
 }
 
-function FormDialog<T extends Row>({ row, onClose, singular, url, fields, defaults }:
-  { row: T | 'new' | null; onClose: () => void } & Pick<Props<T>, 'singular' | 'url' | 'fields' | 'defaults'>) {
+function FormDialog<T extends Row>({ row, onClose, singular, url, fields, defaults, statusSelect, duplicateFields, existingRows }:
+  { row: T | 'new' | null; onClose: () => void; existingRows: T[] } & Pick<Props<T>, 'singular' | 'url' | 'fields' | 'defaults' | 'statusSelect' | 'duplicateFields'>) {
   const isNew = row === 'new'
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<Record<string, unknown>>()
+  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<Record<string, unknown>>()
   useEffect(() => {
     if (row) reset(isNew ? { isActive: true, ...defaults } : ({ ...row } as unknown as Record<string, unknown>))
   }, [row, isNew, defaults, reset])
@@ -108,10 +111,14 @@ function FormDialog<T extends Row>({ row, onClose, singular, url, fields, defaul
               {f.type === 'textarea' ? <Textarea maxLength={f.maxLength ?? 500} {...props} />
                 : f.type === 'select' ? <Select {...props}><option value="">None</option>{f.options?.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select>
                 : <Input type={f.type ?? 'text'} maxLength={f.maxLength ?? 200} readOnly={disabled} className={disabled ? 'bg-canvas text-muted' : ''} {...props} />}
+              {duplicateFields?.includes(f.name) && <DuplicateWarning value={String(watch(f.name) ?? '')}
+                candidates={existingRows.filter((r) => r.id !== (row && row !== 'new' ? row.id : undefined)).map((r) => String((r as unknown as Record<string, unknown>)[f.name] ?? ''))} />}
             </Field>
           )
         })}
-        <div className="sm:col-span-2"><Checkbox label="Active" hint="Inactive records stay on old documents but cannot be chosen for new ones." {...register('isActive')} /></div>
+        {statusSelect
+          ? <Field label="Status"><Select {...register('isActive', { setValueAs: (value) => value === 'true' })}><option value="true">Active</option><option value="false">Inactive</option></Select></Field>
+          : <div className="sm:col-span-2"><Checkbox label="Active" hint="Inactive records stay on old documents but cannot be chosen for new ones." {...register('isActive')} /></div>}
       </form>
     </Dialog>
   )

@@ -1,6 +1,6 @@
 import {
   AlertOctagon, ArrowRightLeft, BookOpen, Boxes, Building2, ClipboardCheck, FileBarChart2, FileSpreadsheet, FolderKanban, GitBranch, LayoutDashboard,
-  ListTree, Package, PackageCheck, PackageX, Ruler, Send, SendHorizontal, ShieldCheck, ShoppingBag, ShoppingCart, Store, Truck, Undo2, Users, Warehouse, type LucideIcon,
+  ListTree, Package, PackageCheck, PackageX, Ruler, Send, SendHorizontal, ShieldCheck, ShoppingBag, ShoppingCart, Store, Tag, Truck, Undo2, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 import { APP_ROUTES as R } from '@/app/config/constants'
 
@@ -63,6 +63,7 @@ export const menu: { title: string; items: MenuItem[] }[] = [
     items: [
       { label: 'Items', to: R.ITEMS, icon: Package, any: ['ITEM'] },
       { label: 'Categories', to: R.CATEGORIES, icon: ListTree, any: ['CATEGORY'] },
+      { label: 'Brands', to: R.BRANDS, icon: Tag, any: ['BRAND'] },
       { label: 'Units', to: R.UNITS, icon: Ruler, any: ['UNIT'] },
     ],
   },
@@ -72,6 +73,7 @@ export const menu: { title: string; items: MenuItem[] }[] = [
       { label: 'Users', to: R.USERS, icon: Users, any: ['USER_MANAGEMENT'] },
       { label: 'Roles', to: R.ROLES, icon: ShieldCheck, any: ['ROLE_MANAGEMENT'] },
       { label: 'Approval setup', to: R.APPROVAL_SETUP, icon: GitBranch, any: ['APPROVAL_SETUP'] },
+      { label: 'Purchase settings', to: R.PURCHASE_SETTINGS, icon: ShoppingCart, any: ['ROLE_MANAGEMENT'] },
       { label: 'Stores', to: R.STORES, icon: Boxes, any: ['ORGANIZATION'] },
       { label: 'Departments', to: R.DEPARTMENTS, icon: Building2, any: ['ORGANIZATION'] },
       { label: 'Excel import', to: R.IMPORT, icon: FileSpreadsheet, any: ['DATA_IMPORT.CREATE'] },

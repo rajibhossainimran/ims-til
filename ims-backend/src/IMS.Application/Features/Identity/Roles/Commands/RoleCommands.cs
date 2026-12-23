@@ -14,6 +14,7 @@ namespace IMS.Application.Features.Identity.Roles.Commands
         public long Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
+        public int? PurchaseEditLimit { get; set; }
         public List<long> PermissionIds { get; set; } = new();
     }
 
@@ -23,6 +24,7 @@ namespace IMS.Application.Features.Identity.Roles.Commands
         {
             RuleFor(x => x.Name).NotEmpty().MaximumLength(100);
             RuleFor(x => x.Description).MaximumLength(500);
+            RuleFor(x => x.PurchaseEditLimit).InclusiveBetween(0, 100).When(x => x.PurchaseEditLimit.HasValue);
             RuleFor(x => x.PermissionIds).NotNull();
         }
     }
@@ -70,6 +72,7 @@ namespace IMS.Application.Features.Identity.Roles.Commands
 
             role.Name = name;
             role.Description = request.Description?.Trim();
+            role.PurchaseEditLimit = request.PurchaseEditLimit;
             foreach (var removed in role.RolePermissions.Where(p => !ids.Contains(p.PermissionId)).ToList())
                 role.RolePermissions.Remove(removed);
             foreach (var id in ids.Except(role.RolePermissions.Select(p => p.PermissionId)).ToList())

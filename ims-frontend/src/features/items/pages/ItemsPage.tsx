@@ -11,6 +11,7 @@ import { api } from '@/shared/api/client'
 import { exportExcel } from '@/shared/lib/export'
 import { fmtQty } from '@/shared/lib/utils'
 import type { Paged, TrackingMode } from '@/shared/types'
+import { DuplicateWarning } from '@/components/common/DuplicateWarning'
 
 interface Item {
   id: number; sku: string; name: string; description: string | null
@@ -28,6 +29,7 @@ export function ItemsPage() {
   const [page, setPage] = useState(1)
   const filters = { search: useDebounced(search), categoryId }
   const query = useGet<Paged<Item>>('/items', { ...filters, pageNumber: page })
+  const namesQuery = useGet<Paged<Item>>('/items', { pageNumber: 1, pageSize: 200 })
   const [editing, setEditing] = useState<Item | 'new' | null>(null)
   const [deleting, setDeleting] = useState<Item | null>(null)
   const remove = useAction((item: Item) => api.delete(`/items/${item.id}`), { success: 'Item deleted', onDone: () => setDeleting(null) })
@@ -75,7 +77,7 @@ export function ItemsPage() {
           <Pagination page={page} totalPages={data.totalPages} totalCount={data.totalCount} onPage={setPage} />
         </>}</Loaded>
       </Card>
-      {editing && <ItemDialog item={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <ItemDialog item={editing === 'new' ? null : editing} items={namesQuery.data?.items ?? []} onClose={() => setEditing(null)} />}
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} danger title="Delete item" confirmLabel="Delete" loading={remove.isPending}
         message={<>Delete <b>{deleting?.name}</b>? An item with purchases or stock cannot be deleted; make it inactive instead.</>}
         onConfirm={() => deleting && remove.mutate(deleting)} />
@@ -89,7 +91,7 @@ interface ItemForm {
   alternateUnits: { unitId: string; factor: number }[]
 }
 
-function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void }) {
+function ItemDialog({ item, items, onClose }: { item: Item | null; items: Item[]; onClose: () => void }) {
   const { can } = usePermissions()
   const { categories, units } = useLookups()
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<ItemForm>({
@@ -118,7 +120,9 @@ function ItemDialog({ item, onClose }: { item: Item | null; onClose: () => void 
     <Dialog open onClose={onClose} wide title={item ? `Edit ${item.name}` : 'New item'}
       footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" form="item-form" loading={save.isPending}>Save</Button></>}>
       <form id="item-form" className="grid gap-4 sm:grid-cols-2" onSubmit={handleSubmit((v) => save.mutate(v))}>
-        <Field label="Name" required error={errors.name?.message} className="sm:col-span-2"><Input maxLength={200} {...register('name', { required: 'Name is required' })} /></Field>
+        <Field label="Name" required error={errors.name?.message} className="sm:col-span-2"><Input maxLength={200} {...register('name', { required: 'Name is required' })} />
+          <DuplicateWarning value={watch('name') ?? ''} candidates={items.filter((i) => i.id !== item?.id).map((i) => i.name)} />
+        </Field>
         <Field label="SKU" hint={item ? 'Cannot be changed' : 'Leave empty to generate one'}><Input maxLength={50} readOnly={!!item} className={item ? 'bg-canvas text-muted' : ''} {...register('sku')} /></Field>
         <Field label="Category" required error={errors.categoryId?.message} hint={lockCategory ? 'Your role cannot change the category' : undefined}>
           <Select className={lockCategory ? 'pointer-events-none bg-canvas' : ''} tabIndex={lockCategory ? -1 : undefined} {...register('categoryId', { required: 'Category is required' })}>

@@ -11,6 +11,7 @@ import { useAction, useGet, useLookups } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
 import { fmtMoney } from '@/shared/lib/utils'
+import { DuplicateWarning } from '@/components/common/DuplicateWarning'
 
 interface Member { id: number; name: string; departmentName: string | null; isActive: boolean }
 interface Project { id: number; code: string; name: string; isActive: boolean; members: Member[]; itemCount: number; stockValue: number }
@@ -63,13 +64,13 @@ export function ProjectsPage() {
           <StoreStock key={current.id} storeId={current.id} storeName={current.name} />
         </>
       }}</Loaded>
-      {editing && <ProjectDialog project={editing === 'new' ? null : editing} onClose={() => setEditing(null)}
+      {editing && <ProjectDialog project={editing === 'new' ? null : editing} projects={query.data ?? []} onClose={() => setEditing(null)}
         onSaved={(id) => setParams({ project: String(id) })} />}
     </>
   )
 }
 
-function ProjectDialog({ project, onClose, onSaved }: { project: Project | null; onClose: () => void; onSaved: (id: number) => void }) {
+function ProjectDialog({ project, projects, onClose, onSaved }: { project: Project | null; projects: Project[]; onClose: () => void; onSaved: (id: number) => void }) {
   const { users } = useLookups()
   const [code, setCode] = useState(project?.code ?? '')
   const [name, setName] = useState(project?.name ?? '')
@@ -91,8 +92,11 @@ function ProjectDialog({ project, onClose, onSaved }: { project: Project | null;
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Code" required hint={project ? 'Cannot be changed' : 'Printed on documents'}>
           <Input maxLength={30} value={code} readOnly={!!project} className={project ? 'bg-canvas text-muted' : ''} onChange={(e) => setCode(e.target.value)} />
+          <DuplicateWarning value={code} candidates={projects.filter((p) => p.id !== project?.id).map((p) => p.code)} />
         </Field>
-        <Field label="Name" required><Input maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Name" required><Input maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+          <DuplicateWarning value={name} candidates={projects.filter((p) => p.id !== project?.id).map((p) => p.name)} />
+        </Field>
         <Field group label="Members" className="sm:col-span-2" hint="The users this project's stock can be distributed to">
           <MultiPicker label="Members" placeholder="Choose users" options={options} value={memberIds} onChange={setMemberIds} />
         </Field>

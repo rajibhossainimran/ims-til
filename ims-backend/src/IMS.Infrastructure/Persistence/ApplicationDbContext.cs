@@ -34,6 +34,7 @@ namespace IMS.Infrastructure.Persistence
 
         // Catalog
         public DbSet<Category> Categories => Set<Category>();
+        public DbSet<Brand> Brands => Set<Brand>();
         public DbSet<Unit> Units => Set<Unit>();
         public DbSet<Item> Items => Set<Item>();
         public DbSet<ItemUnit> ItemUnits => Set<ItemUnit>();
@@ -43,6 +44,8 @@ namespace IMS.Infrastructure.Persistence
         public DbSet<Purchase> Purchases => Set<Purchase>();
         public DbSet<PurchaseItem> PurchaseItems => Set<PurchaseItem>();
         public DbSet<PurchaseDocument> PurchaseDocuments => Set<PurchaseDocument>();
+        public DbSet<PurchaseEditHistory> PurchaseEditHistories => Set<PurchaseEditHistory>();
+        public DbSet<ApplicationSetting> ApplicationSettings => Set<ApplicationSetting>();
 
         // Approvals
         public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();

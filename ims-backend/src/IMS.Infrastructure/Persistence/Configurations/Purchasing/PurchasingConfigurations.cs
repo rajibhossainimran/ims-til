@@ -51,6 +51,7 @@ namespace IMS.Infrastructure.Persistence.Configurations.Purchasing
             builder.Property(x => x.UnitPrice).HasPrecision(18, 8);
             builder.Property(x => x.LineTotal).HasPrecision(18, 2);
             builder.Property(x => x.BatchNo).HasMaxLength(100);
+            builder.Property(x => x.Remarks).HasMaxLength(1000);
             builder.HasOne(x => x.Purchase).WithMany(x => x.Items).HasForeignKey(x => x.PurchaseId).OnDelete(DeleteBehavior.Cascade);
             builder.HasOne(x => x.Item).WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(x => x.Unit).WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
@@ -64,6 +65,30 @@ namespace IMS.Infrastructure.Persistence.Configurations.Purchasing
             builder.ToTable("purchase_documents");
             builder.Property(x => x.FileName).HasMaxLength(255);
             builder.Property(x => x.StoredName).HasMaxLength(100);
+        }
+    }
+
+    public class PurchaseEditHistoryConfiguration : IEntityTypeConfiguration<PurchaseEditHistory>
+    {
+        public void Configure(EntityTypeBuilder<PurchaseEditHistory> builder)
+        {
+            builder.ToTable("purchase_edit_histories");
+            builder.Property(x => x.FieldName).HasMaxLength(200);
+            builder.Property(x => x.PreviousValue).HasMaxLength(4000);
+            builder.Property(x => x.UpdatedValue).HasMaxLength(4000);
+            builder.Property(x => x.EditedByName).HasMaxLength(200);
+            builder.HasOne(x => x.Purchase).WithMany(x => x.EditHistory).HasForeignKey(x => x.PurchaseId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+
+    public class ApplicationSettingConfiguration : IEntityTypeConfiguration<ApplicationSetting>
+    {
+        public void Configure(EntityTypeBuilder<ApplicationSetting> builder)
+        {
+            builder.ToTable("application_settings");
+            builder.Property(x => x.Key).HasMaxLength(200);
+            builder.Property(x => x.Value).HasMaxLength(4000);
+            builder.HasIndex(x => x.Key).IsUnique();
         }
     }
 

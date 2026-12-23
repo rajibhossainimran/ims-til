@@ -27,6 +27,7 @@ const PurchaseFormPage = page(() => import('@/features/purchases/pages/PurchaseF
 const PurchaseDetailPage = page(() => import('@/features/purchases/pages/PurchaseDetailPage'), 'PurchaseDetailPage')
 const SuppliersPage = page(masters, 'SuppliersPage')
 const CategoriesPage = page(masters, 'CategoriesPage')
+const BrandsPage = page(masters, 'BrandsPage')
 const UnitsPage = page(masters, 'UnitsPage')
 const DepartmentsPage = page(masters, 'DepartmentsPage')
 const StoresPage = page(masters, 'StoresPage')
@@ -50,6 +51,7 @@ const UsersPage = page(() => import('@/features/settings/pages/UsersPage'), 'Use
 const RolesPage = page(() => import('@/features/settings/pages/RolesPage'), 'RolesPage')
 const ImportPage = page(() => import('@/features/settings/pages/ImportPage'), 'ImportPage')
 const ApprovalSetupPage = page(() => import('@/features/settings/pages/ApprovalSetupPage'), 'ApprovalSetupPage')
+const PurchaseSettingsPage = page(() => import('@/features/settings/pages/PurchaseSettingsPage'), 'PurchaseSettingsPage')
 
 // The menu is the single list of which permission opens which page.
 const access = new Map(menu.flatMap((g) => g.items).map((i) => [i.to, i.any]))
@@ -98,10 +100,12 @@ export function AppRoutes() {
         {route(R.MONTHLY_REPORT, <MonthlyStockPage />)}
         {route(R.ITEMS, <ItemsPage />)}
         {route(R.CATEGORIES, <CategoriesPage />)}
+        {route(R.BRANDS, <BrandsPage />)}
         {route(R.UNITS, <UnitsPage />)}
         {route(R.USERS, <UsersPage />)}
         {route(R.ROLES, <RolesPage />)}
         {route(R.APPROVAL_SETUP, <ApprovalSetupPage />)}
+        {route(R.PURCHASE_SETTINGS, <PurchaseSettingsPage />)}
         {route(R.STORES, <StoresPage />)}
         {route(R.IMPORT, <ImportPage />)}
         {route(R.DEPARTMENTS, <DepartmentsPage />)}

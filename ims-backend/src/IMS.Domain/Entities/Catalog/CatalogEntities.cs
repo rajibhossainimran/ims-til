@@ -24,6 +24,10 @@ namespace IMS.Domain.Entities.Catalog
         public ICollection<Item> Items { get; set; } = new List<Item>();
     }
 
+    public class Brand : CatalogEntity
+    {
+    }
+
     public class Unit : CatalogEntity
     {
         public string Code { get; set; } = string.Empty;

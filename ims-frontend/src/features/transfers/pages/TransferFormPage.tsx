@@ -37,6 +37,7 @@ function TransferForm({ kind, forProject, transfer }: { kind: Kind; forProject: 
   const [recipientType, setRecipientType] = useState<'user' | 'department'>(transfer?.recipientDepartmentId ? 'department' : 'user')
   const [recipientId, setRecipientId] = useState<number | null>(transfer?.recipientUserId ?? transfer?.recipientDepartmentId ?? null)
   const [remarks, setRemarks] = useState(transfer?.remarks ?? '')
+  const [issueDate, setIssueDate] = useState(transfer?.createdAt.slice(0, 10) ?? new Date().toLocaleDateString('en-CA'))
   const [approverId, setApproverId] = useState<number | null>(transfer?.approverId ?? null)
   const approvers = useGet<{ userId: number; name: string; roles: string | null }[]>(kind === 'issue' ? '/stock-issues/approvers' : null).data ?? []
   const [lines, setLines] = useState<Line[]>(transfer?.items.map((i) => ({ lotId: i.lotId, quantity: String(i.quantity), serials: i.serialNumbers })) ?? [])
@@ -45,7 +46,7 @@ function TransferForm({ kind, forProject, transfer }: { kind: Kind; forProject: 
   const from = kind === 'issue' ? null : (fromStoreId ?? (mine.length === 1 ? mine[0].id : null))
   const project = stores.find((s) => s.id === from && s.type === 'Project')
   const receiverType = project ? 'user' : recipientType
-  const lotsQuery = useGet<AvailableLot[]>(kind === 'issue' || from ? `${k.api}/available-lots` : null, { fromStoreId: from })
+  const lotsQuery = useGet<AvailableLot[]>(kind === 'issue' || from ? `${k.api}/available-lots` : null, { fromStoreId: from, transferId: transfer?.dispatchedAt ? transfer.id : undefined })
   const lots = useMemo(() => lotsQuery.data ?? [], [lotsQuery.data])
   const lotOf = (lotId: number) => lots.find((l) => l.lotId === lotId)
   const itemOptions = useMemo(() => [...new Map(lots.map((l) => [l.itemId, { value: l.itemId, label: l.itemName, hint: l.sku }])).values()], [lots])
@@ -58,32 +59,36 @@ function TransferForm({ kind, forProject, transfer }: { kind: Kind; forProject: 
   const problem = (l: Line) => {
     const lot = lotOf(l.lotId)
     if (!lot) return lotsQuery.data ? 'No longer in stock' : null
-    if (Number(l.quantity) > lot.available) return `Only ${fmtQty(lot.available)} available`
+    const availableForEdit = lot.available + (transfer?.dispatchedAt ? transfer.items.find(i => i.lotId === l.lotId)?.quantity ?? 0 : 0)
+    if (Number(l.quantity) > availableForEdit) return `Only ${fmtQty(availableForEdit)} available`
     if (!lot.allowsDecimal && Number(l.quantity) % 1 !== 0) return 'Whole numbers only'
     return null
   }
-  const needsApproval = kind === 'issue' && chosen.some((l) => lotOf(l.lotId)?.requiresApproval)
+  const needsApproval = kind === 'issue' && !transfer?.dispatchedAt && chosen.some((l) => lotOf(l.lotId)?.requiresApproval)
   const activeLines = needsApproval ? chosen.filter((l) => lotOf(l.lotId)?.requiresApproval).length : 0
   const recipientOk = !project || (recipientId !== null && project.memberIds.includes(recipientId))
-  const invalid = chosen.some((l) => problem(l)) || chosen.length === 0 || (kind === 'issue' ? !toStoreId : !from || !recipientId || !recipientOk) || (needsApproval && !approverId)
+  const invalid = chosen.some((l) => problem(l)) || chosen.length === 0 || (kind === 'issue' ? !toStoreId || !issueDate : !from || !recipientId || !recipientOk) || (needsApproval && !approverId)
   const value = chosen.reduce((sum, l) => sum + Number(l.quantity) * (lotOf(l.lotId)?.unitCost ?? 0), 0)
 
   const save = useAction(() => {
     const body = {
       version, remarks,
+      ...(kind === 'issue' ? { issueDate } : {}),
       ...(kind === 'issue' ? { toStoreId, approverId: needsApproval ? approverId : null } : { fromStoreId: from, recipientUserId: receiverType === 'user' ? recipientId : null, recipientDepartmentId: receiverType === 'department' ? recipientId : null }),
       items: chosen.map((l) => ({ lotId: l.lotId, quantity: Number(l.quantity), serialNumbers: l.serials })),
     }
+    if (transfer?.dispatchedAt) return api.post(`${k.api}/${transfer.id}/edit-dispatched`, body).then(() => transfer.id)
     return transfer ? api.put(`${k.api}/${transfer.id}`, body).then(() => transfer.id) : api.post<number>(k.api, body)
-  }, { success: 'Voucher saved', onDone: (id) => navigate(`${k.route}/${id}`) })
+  }, { success: transfer?.dispatchedAt ? 'Voucher updated' : 'Voucher saved', onDone: (id) => navigate(`${k.route}/${id}`) })
 
   return (
     <>
       <PageHeader title={transfer ? `Edit ${transfer.voucherNo}` : `New ${k.title.toLowerCase()}`} back={transfer ? `${k.route}/${transfer.id}` : k.route} pinActions
         actions={<>
           <LinkButton variant="outline" to={transfer ? `${k.route}/${transfer.id}` : k.route}>Cancel</LinkButton>
-          <Button disabled={invalid} loading={save.isPending} onClick={() => save.mutate(undefined)}>Save draft</Button>
+          <Button disabled={invalid} loading={save.isPending} onClick={() => save.mutate(undefined)}>{transfer?.dispatchedAt ? 'Save changes' : 'Save draft'}</Button>
         </>} />
+      {transfer?.dispatchedAt && <p className="mb-3 text-sm text-muted">Edit limit: {transfer.editLimit} times · {transfer.remainingEdits} remaining</p>}
       <Card className="mb-5">
         <div className="grid gap-4 md:grid-cols-3">
           {kind === 'issue' ? <>
@@ -103,7 +108,8 @@ function TransferForm({ kind, forProject, transfer }: { kind: Kind; forProject: 
               </div>
             </Field>
           </>}
-          <Field label="Remarks" className={kind === 'issue' ? '' : 'md:col-span-1'}><Textarea rows={1} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
+            {kind === 'issue' && <Field label="Issue date" required><Input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></Field>}
+            <Field label="Remarks" className={kind === 'issue' ? '' : 'md:col-span-1'}><Textarea rows={1} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
         </div>
       </Card>
 
@@ -125,7 +131,12 @@ function TransferForm({ kind, forProject, transfer }: { kind: Kind; forProject: 
             <Picker label="Item" placeholder="Search an item in stock" value={itemId} onChange={setItemId} options={itemOptions} clearable />
             {!itemId && <p className="mt-4 text-muted">Choose an item to see its batches. You decide which batch to give from.</p>}
             <ul className="mt-4 space-y-3">
-              {lots.filter((l) => l.itemId === itemId).map((l) => <LotCard key={l.lotId} lot={l} line={lines.find((x) => x.lotId === l.lotId)} onChange={(p) => setLine(l.lotId, p)} />)}
+              {lots.filter((l) => l.itemId === itemId).map((l) => {
+                const line = lines.find((x) => x.lotId === l.lotId)
+                const prior = transfer?.dispatchedAt ? transfer.items.find(i => i.lotId === l.lotId) : undefined
+                const editableLot = prior ? { ...l, available: l.available + prior.quantity, serials: [...new Set([...l.serials, ...prior.serialNumbers])] } : l
+                return <LotCard key={l.lotId} lot={editableLot} line={line} onChange={(p) => setLine(l.lotId, p)} />
+              })}
             </ul>
           </>}</Loaded>}
         </Card>

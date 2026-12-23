@@ -58,7 +58,7 @@ namespace IMS.Infrastructure.Persistence.Interceptors
                 {
                     if (entry.State == EntityState.Added)
                     {
-                        auditable.CreatedAt = now;
+                        if (auditable.CreatedAt == default) auditable.CreatedAt = now;
                         auditable.CreatedBy = _currentUser.UserId;
                     }
                     // Anonymous saves are logins and token refreshes; they are not edits.

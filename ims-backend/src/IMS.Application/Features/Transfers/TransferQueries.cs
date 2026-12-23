@@ -178,7 +178,7 @@ namespace IMS.Application.Features.Transfers
                 query = await _access.VisibleAsync(request.Type);
             }
 
-            return await query.AsNoTracking()
+            var transfer = await query.AsNoTracking()
                 .Where(t => t.Id == request.Id)
                 .Select(t => new TransferDto
                 {
@@ -257,6 +257,39 @@ namespace IMS.Application.Features.Transfers
                     }).ToList()
                 })
                 .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException("Voucher", request.Id);
+
+            var itemNames = transfer.Items.ToDictionary(i => i.Id, i => i.ItemName);
+            var itemKeys = itemNames.Keys.Select(id => id.ToString()).ToList();
+            var edits = await _context.AuditLogs.AsNoTracking()
+                .Where(a => a.Timestamp >= transfer.DispatchedAt && a.Action == "Modified" &&
+                    ((a.EntityType == nameof(StockTransfer) && a.EntityKey == transfer.Id.ToString()) ||
+                     (a.EntityType == nameof(StockTransferItem) && itemKeys.Contains(a.EntityKey))))
+                .OrderBy(a => a.Timestamp)
+                .Select(a => new { a.EntityType, a.EntityKey, a.Timestamp, a.ActorName, a.ChangesJson })
+                .ToListAsync(cancellationToken);
+            foreach (var edit in edits.Where(e => e.EntityType == nameof(StockTransferItem)))
+            {
+                using var json = System.Text.Json.JsonDocument.Parse(edit.ChangesJson);
+                if (!json.RootElement.TryGetProperty(nameof(StockTransferItem.Quantity), out var quantity) ||
+                    !quantity.TryGetProperty("old", out var oldValue) || !quantity.TryGetProperty("new", out var newValue) ||
+                    oldValue.ValueKind != System.Text.Json.JsonValueKind.Number || newValue.ValueKind != System.Text.Json.JsonValueKind.Number)
+                    continue;
+                if (long.TryParse(edit.EntityKey, out var itemId) && itemNames.TryGetValue(itemId, out var itemName))
+                    transfer.EditHistory.Add(new TransferEditHistoryDto
+                    {
+                        ItemName = itemName,
+                        OldQuantity = oldValue.GetDecimal(),
+                        NewQuantity = newValue.GetDecimal(),
+                        EditedByName = edit.ActorName,
+                        EditedAt = edit.Timestamp
+                    });
+            }
+            transfer.EditCount = edits.Select(e => e.Timestamp).Distinct().Count();
+            var limitValue = await _context.ApplicationSettings.AsNoTracking()
+                .Where(s => s.Key == "TransferEditLimit").Select(s => s.Value).FirstOrDefaultAsync(cancellationToken);
+            transfer.EditLimit = int.TryParse(limitValue, out var configuredLimit) ? configuredLimit : 3;
+            transfer.RemainingEdits = Math.Max(0, transfer.EditLimit - transfer.EditCount);
+            return transfer;
         }
     }
 
@@ -468,7 +501,8 @@ namespace IMS.Application.Features.Transfers
             PendingLines = t.Items.Count(i => i.Approval == LineApproval.Pending),
             ApproverName = t.Approver != null ? t.Approver.FullName ?? t.Approver.Username : null,
             CreatedAt = t.CreatedAt,
-            DispatchedAt = t.DispatchedAt
+            DispatchedAt = t.DispatchedAt,
+            Remarks = t.Remarks
         };
     }
 }

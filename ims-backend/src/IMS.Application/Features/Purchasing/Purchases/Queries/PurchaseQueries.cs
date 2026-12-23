@@ -120,19 +120,23 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
     public class GetPurchaseByIdQueryHandler : IRequestHandler<GetPurchaseByIdQuery, PurchaseDto>
     {
         private readonly IApplicationDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public GetPurchaseByIdQueryHandler(IApplicationDbContext context)
+        public GetPurchaseByIdQueryHandler(IApplicationDbContext context, ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
-        public async Task<PurchaseDto> Handle(GetPurchaseByIdQuery request, CancellationToken cancellationToken) =>
-            await _context.Purchases.AsNoTracking()
+        public async Task<PurchaseDto> Handle(GetPurchaseByIdQuery request, CancellationToken cancellationToken)
+        {
+            var dto = await _context.Purchases.AsNoTracking()
                 .Where(p => p.Id == request.Id)
                 .Select(p => new PurchaseDto
                 {
                     Id = p.Id,
                     Version = p.Version,
+                    EditCount = p.EditCount,
                     ReferenceNo = p.ReferenceNo,
                     SupplierId = p.SupplierId,
                     SupplierName = p.Supplier.Name,
@@ -162,6 +166,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                         LineTotal = i.LineTotal,
                         BatchNo = i.BatchNo,
                         ExpiryDate = i.ExpiryDate,
+                        Remarks = i.Remarks,
                         SerialNumbers = i.SerialNumbers
                     }).ToList(),
                     Documents = p.Documents.OrderBy(d => d.Id).Select(d => new PurchaseDocumentDto
@@ -182,6 +187,26 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                         }).ToList()
                 })
                 .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException(nameof(Purchase), request.Id);
+            var limitValue = await _context.ApplicationSettings.AsNoTracking()
+                .Where(s => s.Key == "PurchaseEditLimit")
+                .Select(s => s.Value)
+                .FirstOrDefaultAsync(cancellationToken);
+            var globalLimit = int.TryParse(limitValue, out var limit) ? limit : 3;
+            dto.EditLimit = globalLimit;
+            var currentUserId = _currentUser.UserId;
+            if (currentUserId.HasValue && !_currentUser.IsSuperAdmin)
+            {
+                var roleLimits = await _context.UserRoles.AsNoTracking()
+                    .Where(ur => ur.UserId == currentUserId)
+                    .Select(ur => ur.Role.PurchaseEditLimit)
+                    .ToListAsync(cancellationToken);
+                dto.EditLimit = roleLimits.Any(x => x.HasValue)
+                    ? roleLimits.Where(x => x.HasValue).Max(x => x!.Value)
+                    : 3;
+            }
+            dto.RemainingEdits = Math.Max(0, dto.EditLimit - dto.EditCount);
+            return dto;
+        }
     }
 
     // ============= HISTORY =============
@@ -212,6 +237,36 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                     UserName = h.UserName,
                     Remarks = h.Remarks,
                     ActedAt = h.ActedAt
+                })
+                .ToListAsync(cancellationToken);
+    }
+
+    // ============= FIELD EDIT HISTORY =============
+    public class GetPurchaseEditHistoryQuery : IRequest<List<PurchaseEditHistoryDto>>
+    {
+        public long Id { get; set; }
+    }
+
+    public class GetPurchaseEditHistoryQueryHandler : IRequestHandler<GetPurchaseEditHistoryQuery, List<PurchaseEditHistoryDto>>
+    {
+        private readonly IApplicationDbContext _context;
+
+        public GetPurchaseEditHistoryQueryHandler(IApplicationDbContext context)
+        {
+            _context = context;
+        }
+
+        public Task<List<PurchaseEditHistoryDto>> Handle(GetPurchaseEditHistoryQuery request, CancellationToken cancellationToken) =>
+            _context.PurchaseEditHistories.AsNoTracking()
+                .Where(h => h.PurchaseId == request.Id)
+                .OrderBy(h => h.EditedAt).ThenBy(h => h.Id)
+                .Select(h => new PurchaseEditHistoryDto
+                {
+                    FieldName = h.FieldName,
+                    PreviousValue = h.PreviousValue,
+                    UpdatedValue = h.UpdatedValue,
+                    EditedByName = h.EditedByName,
+                    EditedAt = h.EditedAt
                 })
                 .ToListAsync(cancellationToken);
     }

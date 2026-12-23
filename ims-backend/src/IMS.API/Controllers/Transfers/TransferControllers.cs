@@ -36,8 +36,8 @@ namespace IMS.API.Controllers.Transfers
             Ok(new { success = true, data = await _mediator.Send(new GetMyPendingTransfersQuery { Type = _type }) });
 
         [HttpGet("available-lots")]
-        public async Task<IActionResult> GetAvailableLots([FromQuery] long? fromStoreId) =>
-            Ok(new { success = true, data = await _mediator.Send(new GetAvailableLotsQuery { Type = _type, FromStoreId = fromStoreId }) });
+        public async Task<IActionResult> GetAvailableLots([FromQuery] long? fromStoreId, [FromQuery] long? transferId) =>
+            Ok(new { success = true, data = await _mediator.Send(new GetAvailableLotsQuery { Type = _type, FromStoreId = fromStoreId, TransferId = transferId }) });
 
         [HttpGet("{id:long}")]
         public async Task<IActionResult> Get(long id) =>
@@ -72,6 +72,14 @@ namespace IMS.API.Controllers.Transfers
 
         [HttpPost("{id:long}/dispatch")]
         public Task<IActionResult> DispatchVoucher(long id, [FromBody] DispatchTransferCommand command) => Run(id, command, "Voucher dispatched");
+
+        [HttpPost("{id:long}/edit-dispatched")]
+        public async Task<IActionResult> EditDispatched(long id, [FromBody] EditDispatchedTransferCommand command)
+        {
+            command.TransferId = id;
+            await _mediator.Send(command);
+            return Ok(new { success = true, message = "Dispatched quantities updated" });
+        }
 
         [HttpPost("{id:long}/approve")]
         public Task<IActionResult> Approve(long id, [FromBody] DecideTransferCommand command) => Decide(id, command, ApprovalAction.Approved);
@@ -159,6 +167,14 @@ namespace IMS.API.Controllers.Transfers
         {
             command.TransferId = transferId;
             return StatusCode(201, new { success = true, message = "Receipt saved", data = await _mediator.Send(command) });
+        }
+
+        [HttpPost("{transferId:long}/edit-dispatched")]
+        public async Task<IActionResult> EditDispatched(long transferId, [FromBody] EditDispatchedTransferCommand command)
+        {
+            command.TransferId = transferId;
+            await _mediator.Send(command);
+            return Ok(new { success = true, message = "Dispatched quantities updated" });
         }
     }
 

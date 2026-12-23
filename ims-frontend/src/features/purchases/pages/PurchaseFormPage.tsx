@@ -13,11 +13,14 @@ import { useAction, useGet, useLookups, type Lookups } from '@/hooks/useApi'
 import { api, type ApiError } from '@/shared/api/client'
 import { fmtMoney, fmtQty, round3, today } from '@/shared/lib/utils'
 import type { Purchase } from '../types'
+import { DuplicateWarning } from '@/components/common/DuplicateWarning'
+import type { Paged } from '@/shared/types'
+import type { PurchaseRow } from '../types'
 
-interface Line { itemId: number | null; unitId: number | null; quantity: string; unitPrice: string; batchNo: string; expiryDate: string; serials: string }
+interface Line { itemId: number | null; unitId: number | null; quantity: string; unitPrice: string; batchNo: string; expiryDate: string; remarks: string; serials: string }
 interface PurchaseForm { supplierId: number | null; projectStoreId: number | null; supplierInvoiceNo: string; purchaseDate: string; remarks: string; items: Line[] }
 
-const emptyLine: Line = { itemId: null, unitId: null, quantity: '', unitPrice: '', batchNo: '', expiryDate: '', serials: '' }
+const emptyLine: Line = { itemId: null, unitId: null, quantity: '', unitPrice: '', batchNo: '', expiryDate: '', remarks: '', serials: '' }
 const splitSerials = (text: string) => text.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
 
 export function PurchaseFormPage({ project = false }: { project?: boolean }) {
@@ -32,12 +35,13 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const base = project ? R.PROJECT_PURCHASES : R.PURCHASES
+  const purchaseRows = useGet<Paged<PurchaseRow>>('/purchases', { pageNumber: 1, pageSize: 200 }).data?.items ?? []
   // The version that was opened; a background refresh must not hide someone else's change.
   const [version] = useState(purchase?.version)
   const { register, control, handleSubmit, watch, setValue, formState: { errors } } = useForm<PurchaseForm>({
     defaultValues: purchase
       ? { supplierId: purchase.supplierId, projectStoreId: purchase.projectStoreId, supplierInvoiceNo: purchase.supplierInvoiceNo ?? '', purchaseDate: purchase.purchaseDate, remarks: purchase.remarks ?? '',
-          items: purchase.items.map((i) => ({ itemId: i.itemId, unitId: i.unitId, quantity: String(i.quantity), unitPrice: String(i.unitPrice), batchNo: i.batchNo ?? '', expiryDate: i.expiryDate ?? '', serials: i.serialNumbers.join('\n') })) }
+          items: purchase.items.map((i) => ({ itemId: i.itemId, unitId: i.unitId, quantity: String(i.quantity), unitPrice: String(i.unitPrice), batchNo: i.batchNo ?? '', expiryDate: i.expiryDate ?? '', remarks: i.remarks ?? '', serials: i.serialNumbers.join('\n') })) }
       : { supplierId: null, projectStoreId: project ? Number(params.get('project')) || null : null, supplierInvoiceNo: '', purchaseDate: today(), remarks: '', items: [{ ...emptyLine }] },
   })
   const lines = useFieldArray({ control, name: 'items' })
@@ -54,7 +58,7 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
       ...v, version, projectStoreId: project ? v.projectStoreId : null,
       items: v.items.map((l) => ({
         itemId: l.itemId, unitId: l.unitId, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice),
-        batchNo: l.batchNo || null, expiryDate: l.expiryDate || null, serialNumbers: splitSerials(l.serials),
+        batchNo: l.batchNo || null, expiryDate: l.expiryDate || null, remarks: l.remarks || null, serialNumbers: splitSerials(l.serials),
       })),
     }
     const id = purchase ? await api.put(`/purchases/${purchase.id}`, body).then(() => purchase.id) : await api.post<number>('/purchases', body)
@@ -83,7 +87,9 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
               <Picker label="Supplier" value={field.value} onChange={field.onChange} options={lookups.suppliers.map((s) => ({ value: s.id, label: s.name }))} />
             )} />
           </Field>
-          <Field label="Supplier invoice number"><Input maxLength={100} {...register('supplierInvoiceNo')} /></Field>
+          <Field label="Supplier invoice number"><Input maxLength={100} {...register('supplierInvoiceNo')} />
+            <DuplicateWarning value={watch('supplierInvoiceNo') ?? ''} candidates={purchaseRows.filter((p) => p.id !== purchase?.id).map((p) => p.supplierInvoiceNo ?? '')} />
+          </Field>
           <Field label="Purchase date" required error={errors.purchaseDate?.message}><Input type="date" max={today()} {...register('purchaseDate', { required: 'Date is required' })} /></Field>
           {project && (
             <Field group label="Project" required error={errors.projectStoreId?.message} hint={projects.length === 0 ? 'No project yet. Create one on the Projects page.' : 'The stock is added to this project, not to the main store.'} className="md:col-span-3">
@@ -108,8 +114,8 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
             const baseQuantity = round3((Number(line.quantity) || 0) * (unit?.factor ?? 1))
             const error = errors.items?.[i]
             return (
-              <div key={f.id} className="grid grid-cols-2 gap-3 px-4 py-4 sm:px-5 md:grid-cols-[1fr_1fr_1fr_1fr_auto] xl:grid-cols-[minmax(0,1fr)_120px_120px_130px_130px_auto]">
-                <Field group label="Item" required error={error?.itemId?.message} className="col-span-2 min-w-0 md:col-span-5 xl:col-span-1">
+              <div key={f.id} className="grid grid-cols-2 gap-3 px-4 py-4 sm:px-5 md:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto_auto] xl:grid-cols-[minmax(0,1fr)_120px_120px_130px_150px_auto_auto]">
+                <Field group label="Item" required error={error?.itemId?.message} className="col-span-2 min-w-0 md:col-span-7 xl:col-span-1">
                   <Controller control={control} name={`items.${i}.itemId`} rules={{ required: 'Choose an item' }} render={({ field }) => (
                     <Picker label={`Item ${i + 1}`} placeholder="Search name or SKU" value={field.value}
                       options={lookups.items.map((x) => ({ value: x.id, label: x.name, hint: x.sku }))}
@@ -128,10 +134,11 @@ function PurchaseForm({ purchase, lookups, project }: { purchase?: Purchase; loo
                 <Field label="Unit price" required error={error?.unitPrice?.message}>
                   <Input type="number" inputMode="decimal" min={0} step="any" className="text-right" {...register(`items.${i}.unitPrice`, { validate: (v) => (v !== '' && Number(v) >= 0) || 'Enter a price' })} />
                 </Field>
+                <Field label="Remarks"><Textarea rows={1} maxLength={1000} {...register(`items.${i}.remarks`)} /></Field>
                 <div className="text-right max-md:flex max-md:items-center max-md:gap-2"><span className="mb-1.5 block text-[13px] font-semibold text-ink max-md:mb-0">Total</span><span className="num block md:pt-2.5 font-semibold text-ink">{fmtMoney((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0))}</span></div>
                 <div className="flex items-start justify-end max-md:items-center md:pt-7"><IconButton label={`Remove line ${i + 1}`} disabled={lines.fields.length === 1} onClick={() => lines.remove(i)}><Trash2 className="size-4" /></IconButton></div>
                 {item && item.trackingMode !== 'None' && (
-                  <div className="grid gap-3 rounded-lg bg-canvas p-3 col-span-2 md:col-span-5 md:grid-cols-2 xl:col-span-6">
+                  <div className="grid gap-3 rounded-lg bg-canvas p-3 col-span-2 md:col-span-7 md:grid-cols-2 xl:col-span-7">
                     {item.trackingMode === 'Batch' && <Field label="Batch number" required error={error?.batchNo?.message}><Input maxLength={100} {...register(`items.${i}.batchNo`, { required: 'Batch number is required' })} /></Field>}
                     {item.hasExpiry && <Field label="Expiry date" required error={error?.expiryDate?.message}><Input type="date" {...register(`items.${i}.expiryDate`, { required: 'Expiry date is required' })} /></Field>}
                     {item.trackingMode === 'Serial' && (

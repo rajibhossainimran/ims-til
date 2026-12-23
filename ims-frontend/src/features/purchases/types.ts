@@ -1,7 +1,7 @@
 import type { ApprovalStep } from '@/shared/types'
 
-export type PurchaseStatus = 'Draft' | 'Submitted' | 'Returned' | 'Approved' | 'Rejected'
-export const purchaseStatuses: PurchaseStatus[] = ['Draft', 'Submitted', 'Returned', 'Approved', 'Rejected']
+export type PurchaseStatus = 'Draft' | 'Submitted' | 'Returned' | 'Approved' | 'Rejected' | 'Dispatched' | 'Received'
+export const purchaseStatuses: PurchaseStatus[] = ['Draft', 'Submitted', 'Returned', 'Approved', 'Rejected', 'Dispatched', 'Received']
 
 export interface PurchaseRow {
   id: number; referenceNo: string; supplierId: number; supplierName: string; supplierInvoiceNo: string | null
@@ -13,11 +13,12 @@ export interface PurchaseRow {
 export interface PurchaseItem {
   id: number; itemId: number; sku: string; itemName: string; categoryName: string; unitId: number; unitName: string
   quantity: number; baseQuantity: number; baseUnitName: string; unitPrice: number; lineTotal: number
-  batchNo: string | null; expiryDate: string | null; serialNumbers: string[]
+  batchNo: string | null; expiryDate: string | null; remarks: string | null; serialNumbers: string[]
 }
 
 export interface Purchase extends PurchaseRow {
-  version: number; remarks: string | null; approvedAt: string | null
+  version: number; editCount: number; editLimit: number; remainingEdits: number
+  remarks: string | null; approvedAt: string | null
   items: PurchaseItem[]
   documents: { id: number; fileName: string; size: number; uploadedAt: string }[]
   approvalSteps: ApprovalStep[]

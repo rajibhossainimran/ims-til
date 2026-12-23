@@ -14,6 +14,7 @@ namespace IMS.Application.Features.Transfers
 
         /// <summary>Distribution only; a stock issue always reads the Main Store.</summary>
         public long? FromStoreId { get; set; }
+        public long? TransferId { get; set; }
     }
 
     public class AvailableLotDto
@@ -61,32 +62,26 @@ namespace IMS.Application.Features.Transfers
                 .FirstOrDefaultAsync(cancellationToken) ?? throw new BadRequestException("Select a sub-store.");
             await _access.EnsureCanActOnStoreAsync(storeId, cancellationToken);
 
-            return await _context.StockBalances.AsNoTracking()
-                .Where(b => b.StoreId == storeId && b.Condition == StockCondition.Good && b.Quantity > 0)
-                .OrderBy(b => b.Lot.Item.Name).ThenBy(b => b.Lot.ReceivedDate).ThenBy(b => b.LotId)
-                .Select(b => new AvailableLotDto
+            var existingLotIds = request.TransferId == null ? new List<long>() : await _context.StockTransferItems
+                .Where(i => i.TransferId == request.TransferId).Select(i => i.LotId).ToListAsync(cancellationToken);
+            var lots = await _context.StockLots.AsNoTracking()
+                .Where(l => _context.StockBalances.Any(b => b.StoreId == storeId && b.LotId == l.Id && b.Condition == StockCondition.Good && b.Quantity > 0) || existingLotIds.Contains(l.Id))
+                .OrderBy(l => l.Item.Name).ThenBy(l => l.ReceivedDate).ThenBy(l => l.Id)
+                .Select(l => new AvailableLotDto
                 {
-                    LotId = b.LotId,
-                    LotNo = b.Lot.LotNo,
-                    ItemId = b.Lot.ItemId,
-                    Sku = b.Lot.Item.Sku,
-                    ItemName = b.Lot.Item.Name,
-                    CategoryName = b.Lot.Item.Category.Name,
-                    RequiresApproval = b.Lot.Item.Category.RequiresDistributionApproval,
-                    UnitName = b.Lot.Item.BaseUnit.Name,
-                    AllowsDecimal = b.Lot.Item.BaseUnit.AllowsDecimal,
-                    IsSerialTracked = b.Lot.Item.TrackingMode == TrackingMode.Serial,
-                    UnitCost = b.Lot.UnitCost,
-                    ReceivedDate = b.Lot.ReceivedDate,
-                    PurchaseReferenceNo = b.Lot.PurchaseItem != null ? b.Lot.PurchaseItem.Purchase.ReferenceNo : null,
-                    BatchNo = b.Lot.BatchNo,
-                    ExpiryDate = b.Lot.ExpiryDate,
-                    Available = b.Quantity,
+                    LotId = l.Id, LotNo = l.LotNo, ItemId = l.ItemId, Sku = l.Item.Sku, ItemName = l.Item.Name,
+                    CategoryName = l.Item.Category.Name, RequiresApproval = l.Item.Category.RequiresDistributionApproval,
+                    UnitName = l.Item.BaseUnit.Name, AllowsDecimal = l.Item.BaseUnit.AllowsDecimal,
+                    IsSerialTracked = l.Item.TrackingMode == TrackingMode.Serial, UnitCost = l.UnitCost,
+                    ReceivedDate = l.ReceivedDate, PurchaseReferenceNo = l.PurchaseItem != null ? l.PurchaseItem.Purchase.ReferenceNo : null,
+                    BatchNo = l.BatchNo, ExpiryDate = l.ExpiryDate,
+                    Available = _context.StockBalances.Where(b => b.StoreId == storeId && b.LotId == l.Id && b.Condition == StockCondition.Good).Select(b => (decimal?)b.Quantity).FirstOrDefault() ?? 0,
                     Serials = _context.ItemSerials
-                        .Where(s => s.LotId == b.LotId && s.StoreId == storeId && s.Condition == StockCondition.Good)
+                        .Where(s => s.LotId == l.Id && s.StoreId == storeId && s.Condition == StockCondition.Good)
                         .OrderBy(s => s.SerialNo).Select(s => s.SerialNo).ToList()
                 })
                 .ToListAsync(cancellationToken);
+            return lots;
         }
     }
 }

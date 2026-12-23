@@ -30,6 +30,7 @@ namespace IMS.Infrastructure.Persistence.Configurations.Identity
             builder.ToTable("roles");
             builder.Property(x => x.Name).HasMaxLength(100);
             builder.Property(x => x.Description).HasMaxLength(500);
+            builder.Property(x => x.PurchaseEditLimit);
             builder.HasIndex(x => x.Name).IsUnique();
         }
     }

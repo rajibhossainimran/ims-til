@@ -7,6 +7,9 @@ using IMS.Domain.Enums;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using IMS.Application.Common.Interfaces;
+using IMS.Domain.Entities.Purchasing;
+using Microsoft.EntityFrameworkCore;
 
 namespace IMS.API.Controllers.Purchasing
 {
@@ -38,6 +41,11 @@ namespace IMS.API.Controllers.Purchasing
         public async Task<IActionResult> GetHistory(long id) =>
             Ok(new { success = true, data = await _mediator.Send(new GetPurchaseHistoryQuery { Id = id }) });
 
+        [HttpGet("{id:long}/edit-history")]
+        [RequirePermission(PermissionModules.Purchase, PermissionActions.View)]
+        public async Task<IActionResult> GetEditHistory(long id) =>
+            Ok(new { success = true, data = await _mediator.Send(new GetPurchaseEditHistoryQuery { Id = id }) });
+
         [HttpPost]
         [RequirePermission(PermissionModules.Purchase, PermissionActions.Create)]
         public async Task<IActionResult> Create([FromBody] SavePurchaseCommand command)
@@ -61,6 +69,21 @@ namespace IMS.API.Controllers.Purchasing
         {
             await _mediator.Send(new DeletePurchaseCommand { Id = id });
             return Ok(new { success = true, message = "Purchase deleted" });
+        }
+
+        [HttpPost("{id:long}/dispatch")]
+        [RequirePermission(PermissionModules.Purchase, PermissionActions.Update)]
+        public async Task<IActionResult> Dispatch(long id)
+        {
+            await _mediator.Send(new DispatchPurchaseCommand { Id = id });
+            return Ok(new { success = true, message = "Purchase dispatched" });
+        }
+
+        [HttpPost("{id:long}/receive")]
+        public async Task<IActionResult> Receive(long id)
+        {
+            await _mediator.Send(new ReceivePurchaseCommand { Id = id });
+            return Ok(new { success = true, message = "Purchase received" });
         }
 
         // ============= INVOICES =============

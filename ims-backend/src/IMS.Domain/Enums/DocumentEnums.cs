@@ -13,7 +13,9 @@ namespace IMS.Domain.Enums
         Submitted = 2,
         Returned = 3,
         Approved = 4,
-        Rejected = 5
+        Rejected = 5,
+        Dispatched = 6,
+        Received = 7
     }
 
     public enum ApprovalAction

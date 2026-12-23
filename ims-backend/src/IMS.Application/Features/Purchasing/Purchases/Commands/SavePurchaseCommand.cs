@@ -34,6 +34,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
         public decimal UnitPrice { get; set; }
         public string? BatchNo { get; set; }
         public DateOnly? ExpiryDate { get; set; }
+        public string? Remarks { get; set; }
         public List<string> SerialNumbers { get; set; } = new();
     }
 
@@ -52,6 +53,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                 line.RuleFor(l => l.Quantity).GreaterThan(0).LessThan(1_000_000_000).PrecisionScale(18, 3, true);
                 line.RuleFor(l => l.UnitPrice).GreaterThanOrEqualTo(0).LessThan(1_000_000_000).PrecisionScale(18, 8, true);
                 line.RuleFor(l => l.BatchNo).MaximumLength(100);
+                line.RuleFor(l => l.Remarks).MaximumLength(1000);
                 line.RuleFor(l => l.SerialNumbers).NotNull();
                 line.RuleForEach(l => l.SerialNumbers).NotEmpty().MaximumLength(100);
             });
@@ -77,11 +79,16 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
             Purchase? purchase = null;
             if (request.Id != 0)
             {
-                purchase = await _context.Purchases.Include(p => p.Items)
+                purchase = await _context.Purchases.Include(p => p.Items).ThenInclude(i => i.Item)
                     .FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken)
                     ?? throw new NotFoundException(nameof(Purchase), request.Id);
-                if (!purchase.IsEditable)
+                if (!purchase.IsEditable && purchase.Status != PurchaseStatus.Dispatched)
                     throw new BadRequestException($"A purchase in status {purchase.Status} cannot be changed.");
+                if (purchase.Status == PurchaseStatus.Dispatched)
+                {
+                    // Dispatched editing is guarded by the UPDATE permission on the controller.
+                    // Super Admins are also allowed to edit while receiving.
+                }
                 if (purchase.Version != request.Version)
                     throw new BadRequestException("The purchase was changed by someone else. Please reload and try again.");
             }
@@ -102,6 +109,14 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
 
             var lines = await BuildLinesAsync(request, cancellationToken);
 
+            var isUpdate = purchase != null;
+            var oldSupplierId = purchase?.SupplierId;
+            var oldInvoiceNo = purchase?.SupplierInvoiceNo;
+            var oldProjectStoreId = purchase?.ProjectStoreId;
+            var oldPurchaseDate = purchase?.PurchaseDate;
+            var oldRemarks = purchase?.Remarks;
+            var oldLines = purchase?.Items.OrderBy(i => i.Id).ToList() ?? [];
+
             if (purchase == null)
             {
                 purchase = new Purchase
@@ -118,6 +133,71 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
             purchase.Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();
             purchase.LastEditedBy = _currentUser.UserId;
             purchase.Version++;
+
+            if (isUpdate)
+            {
+                int editLimit;
+                if (_currentUser.IsSuperAdmin)
+                {
+                    var limitSetting = await _context.ApplicationSettings.AsNoTracking()
+                        .Where(s => s.Key == "PurchaseEditLimit")
+                        .Select(s => s.Value)
+                        .FirstOrDefaultAsync(cancellationToken);
+                    editLimit = int.TryParse(limitSetting, out var configured) ? configured : 3;
+                }
+                else
+                {
+                    var roleLimits = await _context.UserRoles.AsNoTracking()
+                        .Where(ur => ur.UserId == _currentUser.UserId)
+                        .Select(ur => ur.Role.PurchaseEditLimit)
+                        .ToListAsync(cancellationToken);
+                    editLimit = roleLimits.Any(x => x.HasValue)
+                        ? roleLimits.Where(x => x.HasValue).Max(x => x!.Value)
+                        : 3;
+                }
+                if (purchase.EditCount >= editLimit)
+                    throw new BadRequestException($"The configured purchase edit limit ({editLimit}) has been reached.");
+
+                var changes = new List<(string Field, string? Previous, string? Updated)>();
+                void AddChange(string field, string? previous, string? updated)
+                {
+                    if (!string.Equals(previous, updated, StringComparison.Ordinal))
+                        changes.Add((field, previous, updated));
+                }
+                AddChange("Supplier", oldSupplierId?.ToString(), purchase.SupplierId.ToString());
+                AddChange("Supplier invoice number", oldInvoiceNo, purchase.SupplierInvoiceNo);
+                AddChange("Project", oldProjectStoreId?.ToString(), purchase.ProjectStoreId?.ToString());
+                AddChange("Purchase date", oldPurchaseDate?.ToString("yyyy-MM-dd"), purchase.PurchaseDate.ToString("yyyy-MM-dd"));
+                AddChange("Remarks", oldRemarks, purchase.Remarks);
+
+                var oldOrdered = oldLines;
+                var newOrdered = lines;
+                for (var i = 0; i < Math.Max(oldOrdered.Count, newOrdered.Count); i++)
+                {
+                    var oldLine = i < oldOrdered.Count ? oldOrdered[i] : null;
+                    var newLine = i < newOrdered.Count ? newOrdered[i] : null;
+                    var label = newLine != null ? (await _context.Items.AsNoTracking().Where(x => x.Id == newLine.ItemId).Select(x => x.Name).FirstOrDefaultAsync(cancellationToken) ?? $"Line {i + 1}") : (oldLine?.Item?.Name ?? $"Line {i + 1}");
+                    AddChange($"{label} quantity", oldLine?.Quantity.ToString(), newLine?.Quantity.ToString());
+                    AddChange($"{label} unit price", oldLine?.UnitPrice.ToString(), newLine?.UnitPrice.ToString());
+                }
+
+                if (changes.Count > 0)
+                {
+                    purchase.EditCount++;
+                    foreach (var change in changes)
+                        _context.PurchaseEditHistories.Add(new PurchaseEditHistory
+                        {
+                            PurchaseId = purchase.Id,
+                            FieldName = change.Field,
+                            PreviousValue = change.Previous,
+                            UpdatedValue = change.Updated,
+                            EditedBy = _currentUser.UserId ?? 0,
+                            EditedByName = _currentUser.Username ?? "Unknown",
+                            EditedAt = DateTime.UtcNow
+                        });
+                }
+            }
+
             _context.PurchaseItems.RemoveRange(purchase.Items);
             foreach (var line in lines)
             {
@@ -165,6 +245,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                 throw Error("quantity has too many decimals in the base unit.");
 
             var batchNo = string.IsNullOrWhiteSpace(line.BatchNo) ? null : line.BatchNo.Trim();
+            var remarks = string.IsNullOrWhiteSpace(line.Remarks) ? null : line.Remarks.Trim();
             var serialNumbers = line.SerialNumbers.Select(s => s.Trim().ToUpperInvariant()).ToList();
 
             if ((item.TrackingMode == TrackingMode.Batch) != (batchNo != null))
@@ -189,6 +270,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                 LineTotal = Math.Round(line.Quantity * line.UnitPrice, 2, MidpointRounding.AwayFromZero),
                 BatchNo = batchNo,
                 ExpiryDate = line.ExpiryDate,
+                Remarks = remarks,
                 SerialNumbers = serialNumbers
             };
         }

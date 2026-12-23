@@ -35,6 +35,9 @@ function Detail({ kind, project, transfer: t }: { kind: Kind; project: boolean; 
   // A stock issue dispatches with its Active lines waiting; only vouchers from before that still go through Submit.
   const ready = t.status === 'Approved' || editable
   const waiting = waitingLines(t)
+  const remainingEdits = t.remainingEdits ?? 3
+  const canEditDispatched = (t.status === 'Dispatched' || t.status === 'PartiallyReceived') &&
+    remainingEdits > 0 && (!!user?.isSuperAdmin || allowed('UPDATE'))
 
   return (
     <>
@@ -43,6 +46,7 @@ function Detail({ kind, project, transfer: t }: { kind: Kind; project: boolean; 
           <PrintButton label="Print voucher" />
           {(editable || t.status === 'Approved') && allowed('DELETE') && <Button variant="danger" icon={<Ban className="size-4" />} onClick={() => setAsk('cancel')}>Cancel voucher</Button>}
           {editable && allowed('UPDATE') && <LinkButton variant="outline" to={`${k.route}/${t.id}/edit`} icon={<Pencil className="size-4" />}>Edit</LinkButton>}
+          {canEditDispatched && <LinkButton variant="outline" to={`${k.route}/${t.id}/edit`} icon={<Pencil className="size-4" />}>Edit</LinkButton>}
           {ready && allowed('DISPATCH') && <Button icon={<Truck className="size-4" />} onClick={() => setAsk('dispatch')}>Dispatch</Button>}
           {t.status === 'Submitted' && <DecisionBar baseUrl={k.api} id={t.id} version={t.version} />}
           <LineDecisionBar transfer={t} />

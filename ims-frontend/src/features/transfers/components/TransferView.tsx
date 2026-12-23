@@ -7,6 +7,7 @@ import { LineApprovalBadge } from './LineDecision'
 /** The voucher itself: printed as is, and shown to sender and receiver. */
 export function TransferView({ transfer: t, showPrices }: { transfer: Transfer; showPrices?: boolean }) {
   const dispatched = !!t.dispatchedAt
+  const editHistory = t.editHistory ?? []
   const columns: Column<TransferItem>[] = [
     { header: 'Item', cell: (r) => <>
       <span className="font-semibold text-ink">{r.itemName}</span><span className="block text-xs text-muted">{r.sku}, {r.categoryName}</span>
@@ -29,7 +30,7 @@ export function TransferView({ transfer: t, showPrices }: { transfer: Transfer; 
         <Facts items={[
           ['From', t.fromStoreName], ['To', receiverOf(t)], ['Prepared by', t.createdByName], ['Prepared on', fmtDateTime(t.createdAt)],
           ...(t.approverName ? [['Approver', t.approverName] as [string, string]] : []),
-          ...(dispatched ? [['Dispatched by', t.dispatchedByName] as [string, string | null], ['Dispatched on', fmtDateTime(t.dispatchedAt)] as [string, string]] : []),
+          ...(dispatched ? [['Dispatched by', t.dispatchedByName] as [string, string | null]] : []),
           ...(t.remarks ? [['Remarks', t.remarks] as [string, string]] : []),
         ]} />
       </Card>
@@ -58,6 +59,14 @@ export function TransferView({ transfer: t, showPrices }: { transfer: Transfer; 
           </ul>
         </Card>
       )}
+      {editHistory.length > 0 && <Card title="Quantity edit log">
+        <ul className="space-y-2">
+          {editHistory.map((e, index) => <li key={`${e.editedAt}-${index}`} className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-b border-line pb-2 last:border-0 last:pb-0">
+            <span><b className="text-ink">{e.itemName}</b>: {fmtQty(e.oldQuantity)} → {fmtQty(e.newQuantity)}</span>
+            <span className="text-xs text-muted">{e.editedByName ?? 'User'}, {fmtDateTime(e.editedAt)}</span>
+          </li>)}
+        </ul>
+      </Card>}
       <Signatures labels={['Prepared by', 'Approved by', 'Dispatched by', 'Received by']} />
     </>
   )

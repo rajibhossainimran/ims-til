@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, Empty, FlowBar, Loaded, PageHeader, Pagination, StatusBadge, Table, Tabs } from '@/components/ui/display'
 import { Field, Input, Select, Textarea } from '@/components/ui/form'
 import { TransferView } from '@/features/transfers/components/TransferView'
+import { EditDispatchedDialog } from '@/features/transfers/components/EditDispatchedDialog'
 import { transferColumns } from '@/features/transfers/pages/TransfersPage'
 import type { Transfer, TransferItem, TransferRow } from '@/features/transfers/types'
 import { useAction, useGet } from '@/hooks/useApi'
@@ -48,10 +49,12 @@ function ReceiveDetail({ transfer: t }: { transfer: Transfer }) {
   const { can, user } = usePermissions()
   const navigate = useNavigate()
   const open = t.status === 'Dispatched' || t.status === 'PartiallyReceived'
+  const remainingEdits = t.remainingEdits ?? 3
   const pending = t.items.filter((i) => i.inTransit > 0)
   const waiting = t.items.filter((i) => i.approval === 'Pending')
   const [entries, setEntries] = useState<Record<number, Entry>>({})
   const [remarks, setRemarks] = useState('')
+  const [editDispatched, setEditDispatched] = useState(false)
 
   const entryOf = (i: TransferItem) => entries[i.id] ?? emptyEntry
   const patch = (i: TransferItem, p: Partial<Entry>) => setEntries((old) => ({ ...old, [i.id]: { ...(old[i.id] ?? emptyEntry), ...p } }))
@@ -87,7 +90,10 @@ function ReceiveDetail({ transfer: t }: { transfer: Transfer }) {
 
   return (
     <>
-      <PageHeader back={R.RECEIVING} title={<span className="flex flex-wrap items-center gap-3">{t.voucherNo}<StatusBadge status={t.status} /></span>} actions={<PrintButton label="Print voucher" />} />
+      <PageHeader back={R.RECEIVING} title={<span className="flex flex-wrap items-center gap-3">{t.voucherNo}<StatusBadge status={t.status} /></span>} actions={<>
+        {user?.isSuperAdmin && open && remainingEdits > 0 && <Button variant="outline" onClick={() => setEditDispatched(true)}>Edit dispatched quantities ({remainingEdits} left)</Button>}
+        <PrintButton label="Print voucher" />
+      </>} />
       <div className="space-y-5">
         {waiting.length > 0 && <p className="no-print rounded-lg bg-transit-soft px-4 py-3 font-medium text-transit">{waiting.map((i) => i.itemName).join(', ')}: still waiting for approval, so {waiting.length === 1 ? 'it is' : 'they are'} not on the way yet. You can receive the rest now.</p>}
         {open && pending.length > 0 && can('RECEIVING', 'RECEIVE') && (
@@ -150,6 +156,7 @@ function ReceiveDetail({ transfer: t }: { transfer: Transfer }) {
         )}
         <TransferView transfer={t} />
       </div>
+      <EditDispatchedDialog open={editDispatched} onClose={() => setEditDispatched(false)} transfer={t} url="/receiving" />
     </>
   )
 }

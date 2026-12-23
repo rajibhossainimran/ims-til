@@ -17,19 +17,25 @@ export const CategoriesPage = () => (
     columns={[code, name,
       { header: 'Stock issue', cell: (r) => r.requiresDistributionApproval ? <Badge tone="transit">Approval needed</Badge> : <Badge tone="good">No approval</Badge> },
       { header: 'Items', num: true, cell: (r) => r.itemCount }, active]}
-    fields={[codeField, nameField, { name: 'requiresDistributionApproval', label: 'Needs approval before stock issue', type: 'checkbox' }]} />
+    fields={[codeField, nameField, { name: 'requiresDistributionApproval', label: 'Needs approval before stock issue', type: 'checkbox' }]} duplicateFields={['code', 'name']} />
+)
+
+export const BrandsPage = () => (
+  <MasterPage<Base> title="Brands" singular="Brand" url="/brands" module="BRAND" deletable statusSelect
+    description="Manage the brands available in the catalog."
+    columns={[name, active]} fields={[{ ...nameField, full: true }]} duplicateFields={['name']} />
 )
 
 export const UnitsPage = () => (
   <MasterPage<Base & { allowsDecimal: boolean }> title="Units" singular="Unit" url="/units" module="UNIT" deletable
     description="Units of measure for items."
     columns={[code, name, { header: 'Decimals', cell: (r) => (r.allowsDecimal ? 'Allowed' : 'Whole numbers only') }, active]}
-    fields={[codeField, nameField, { name: 'allowsDecimal', label: 'Allow decimals', type: 'checkbox', hint: 'For measured units such as metre.' }]} />
+    fields={[codeField, nameField, { name: 'allowsDecimal', label: 'Allow decimals', type: 'checkbox', hint: 'For measured units such as metre.' }]} duplicateFields={['code', 'name']} />
 )
 
 export const DepartmentsPage = () => (
   <MasterPage<Base> title="Departments" singular="Department" url="/departments" module="ORGANIZATION"
-    description="Departments that receive distributions." columns={[code, name, active]} fields={[codeField, nameField]} />
+    description="Departments that receive distributions." columns={[code, name, active]} fields={[codeField, nameField]} duplicateFields={['code', 'name']} />
 )
 
 export function StoresPage() {
@@ -44,7 +50,7 @@ export function StoresPage() {
         { header: 'Type', cell: (r) => <Badge tone={r.type === 'Main' ? 'brand' : r.zoneCount > 0 ? 'transit' : 'neutral'}>{r.type === 'Main' ? 'Main store' : r.parentStoreId ? 'Zone' : r.zoneCount > 0 ? `${r.zoneCount} zones` : 'Sub-store'}</Badge> },
         { header: 'Department', cell: (r) => r.departmentName ?? '-' }, active]}
       fields={[codeField, nameField, { name: 'departmentId', label: 'Department', type: 'select', options: departments, full: true },
-        { name: 'parentStoreId', label: 'Zone of', type: 'select', options: groups, full: true, hint: 'Leave empty for an ordinary sub-store. New zones get the users of their sub-store.' }]} />
+        { name: 'parentStoreId', label: 'Zone of', type: 'select', options: groups, full: true, hint: 'Leave empty for an ordinary sub-store. New zones get the users of their sub-store.' }]} duplicateFields={['code', 'name']} />
   )
 }
 

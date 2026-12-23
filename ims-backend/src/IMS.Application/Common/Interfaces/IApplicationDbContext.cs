@@ -29,6 +29,7 @@ namespace IMS.Application.Common.Interfaces
 
         // Catalog
         DbSet<Category> Categories { get; }
+        DbSet<Brand> Brands { get; }
         DbSet<Unit> Units { get; }
         DbSet<Item> Items { get; }
         DbSet<ItemUnit> ItemUnits { get; }
@@ -38,6 +39,8 @@ namespace IMS.Application.Common.Interfaces
         DbSet<Purchase> Purchases { get; }
         DbSet<PurchaseItem> PurchaseItems { get; }
         DbSet<PurchaseDocument> PurchaseDocuments { get; }
+        DbSet<PurchaseEditHistory> PurchaseEditHistories { get; }
+        DbSet<ApplicationSetting> ApplicationSettings { get; }
 
         // Approvals
         DbSet<ApprovalStep> ApprovalSteps { get; }

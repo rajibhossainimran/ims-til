@@ -208,6 +208,42 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.ToTable("audit_logs", (string)null);
                 });
 
+            modelBuilder.Entity("IMS.Domain.Entities.Catalog.Brand", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseHiLo(b.Property<long>("Id"), "EntityFrameworkHiLoSequence");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedBy")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("brands", (string)null);
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Catalog.Category", b =>
                 {
                     b.Property<long>("Id")
@@ -446,6 +482,9 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<int?>("PurchaseEditLimit")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -906,6 +945,32 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.ToTable("user_stores", (string)null);
                 });
 
+            modelBuilder.Entity("IMS.Domain.Entities.Purchasing.ApplicationSetting", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseHiLo(b.Property<long>("Id"), "EntityFrameworkHiLoSequence");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Key")
+                        .IsUnique();
+
+                    b.ToTable("application_settings", (string)null);
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Purchasing.NumberSequence", b =>
                 {
                     b.Property<string>("Prefix")
@@ -940,6 +1005,15 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Property<long?>("CreatedBy")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTime?>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DispatchedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("EditCount")
+                        .HasColumnType("integer");
+
                     b.Property<long?>("LastEditedBy")
                         .HasColumnType("bigint");
 
@@ -948,6 +1022,12 @@ namespace IMS.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly>("PurchaseDate")
                         .HasColumnType("date");
+
+                    b.Property<DateTime?>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("ReceivedBy")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("ReferenceNo")
                         .IsRequired()
@@ -1037,6 +1117,48 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.ToTable("purchase_documents", (string)null);
                 });
 
+            modelBuilder.Entity("IMS.Domain.Entities.Purchasing.PurchaseEditHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseHiLo(b.Property<long>("Id"), "EntityFrameworkHiLoSequence");
+
+                    b.Property<DateTime>("EditedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("EditedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("EditedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("FieldName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PreviousValue")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<long>("PurchaseId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("UpdatedValue")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PurchaseId");
+
+                    b.ToTable("purchase_edit_histories", (string)null);
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Purchasing.PurchaseItem", b =>
                 {
                     b.Property<long>("Id")
@@ -1073,6 +1195,10 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("Quantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.PrimitiveCollection<List<string>>("SerialNumbers")
                         .IsRequired()
@@ -1897,6 +2023,17 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Navigation("Purchase");
                 });
 
+            modelBuilder.Entity("IMS.Domain.Entities.Purchasing.PurchaseEditHistory", b =>
+                {
+                    b.HasOne("IMS.Domain.Entities.Purchasing.Purchase", "Purchase")
+                        .WithMany("EditHistory")
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Purchase");
+                });
+
             modelBuilder.Entity("IMS.Domain.Entities.Purchasing.PurchaseItem", b =>
                 {
                     b.HasOne("IMS.Domain.Entities.Catalog.Item", "Item")
@@ -2150,6 +2287,8 @@ namespace IMS.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("IMS.Domain.Entities.Purchasing.Purchase", b =>
                 {
                     b.Navigation("Documents");
+
+                    b.Navigation("EditHistory");
 
                     b.Navigation("Items");
                 });

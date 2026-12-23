@@ -49,6 +49,7 @@ export function PurchasePanel({ id, approving, onClose }: { id: number; approvin
                   <span className="min-w-0">
                     <span className="block font-semibold text-ink">{i.itemName}</span>
                     <span className="block text-xs text-muted">{i.sku}, {i.categoryName}</span>
+                    {i.supplierId && <span className="block text-xs font-semibold text-ink">Supplier: {i.supplierName}</span>}
                     {i.batchNo && <span className="block text-xs">Batch {i.batchNo}{i.expiryDate && `, expires ${fmtDate(i.expiryDate)}`}</span>}
                   </span>
                   <span className="num">

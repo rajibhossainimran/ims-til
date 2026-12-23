@@ -163,7 +163,7 @@ namespace IMS.Application.Features.Inventory
                     Source = l.Source,
                     PurchaseId = l.PurchaseItem != null ? l.PurchaseItem.PurchaseId : null,
                     PurchaseReferenceNo = l.PurchaseItem != null ? l.PurchaseItem.Purchase.ReferenceNo : null,
-                    SupplierName = l.PurchaseItem != null ? l.PurchaseItem.Purchase.Supplier.Name : null,
+                    SupplierName = l.PurchaseItem != null ? (l.PurchaseItem.Supplier != null ? l.PurchaseItem.Supplier.Name : l.PurchaseItem.Purchase.Supplier.Name) : null,
                     ReceivedDate = l.ReceivedDate,
                     UnitCost = l.UnitCost,
                     BatchNo = l.BatchNo,
@@ -258,7 +258,7 @@ namespace IMS.Application.Features.Inventory
                         .Sum(o => o.Quantity),
                     Party =
                         e.MovementType == StockMovementType.Opening ? "Opening stock"
-                        : e.MovementType == StockMovementType.PurchaseIn ? e.Lot.PurchaseItem!.Purchase.Supplier.Name
+                        : e.MovementType == StockMovementType.PurchaseIn ? (e.Lot.PurchaseItem!.Supplier != null ? e.Lot.PurchaseItem.Supplier.Name : e.Lot.PurchaseItem.Purchase.Supplier.Name)
                         : e.MovementType == StockMovementType.ReceiptIn || e.MovementType == StockMovementType.DamagedIn
                             ? _context.ReceiptItems.Where(r => r.Id == e.SourceLineId).Select(r => r.TransferItem.Transfer.FromStore.Name).FirstOrDefault()
                         : e.MovementType == StockMovementType.ShortageDelivered

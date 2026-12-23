@@ -44,6 +44,12 @@ namespace IMS.Application.Features.Purchasing.Purchases
         public string CategoryName { get; set; } = string.Empty;
         public long UnitId { get; set; }
         public string UnitName { get; set; } = string.Empty;
+
+        /// <summary>The line's own supplier; empty when it is the purchase's.</summary>
+        public long? SupplierId { get; set; }
+
+        /// <summary>Who the line was bought from: its own supplier, or the purchase's.</summary>
+        public string SupplierName { get; set; } = string.Empty;
         public decimal Quantity { get; set; }
         public decimal BaseQuantity { get; set; }
         public string BaseUnitName { get; set; } = string.Empty;

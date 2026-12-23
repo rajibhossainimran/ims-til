@@ -82,11 +82,12 @@ function Detail({ purchase: p }: { purchase: Purchase }) {
               {r.batchNo && <span className="block text-xs">Batch {r.batchNo}{r.expiryDate && `, expires ${fmtDate(r.expiryDate)}`}</span>}
               {r.serialNumbers.length > 0 && <span className="block max-w-md text-xs break-words">Serials: {r.serialNumbers.join(', ')}</span>}
             </> },
+            { header: 'Supplier', cell: (r) => <span className={r.supplierId ? 'font-semibold text-ink' : 'text-muted'}>{r.supplierName}</span> },
             { header: 'Remarks', cell: (r) => <span className="whitespace-pre-wrap">{r.remarks || '-'}</span> },
             { header: 'Quantity', num: true, cell: (r) => <>{fmtQty(r.quantity)} {r.unitName}{r.unitName !== r.baseUnitName && <span className="block text-xs text-muted">{fmtQty(r.baseQuantity)} {r.baseUnitName}</span>}</> },
             { header: 'Unit price', num: true, cell: (r) => fmtPrice(r.unitPrice) },
             { header: 'Total (৳)', num: true, cell: (r) => fmtMoney(r.lineTotal) },
-          ]} footer={<tr><td className="px-4 py-3" colSpan={4}>Total</td><td className="num px-4 py-3">{fmtMoney(p.totalAmount)}</td></tr>} />
+          ]} footer={<tr><td className="px-4 py-3" colSpan={5}>Total</td><td className="num px-4 py-3">{fmtMoney(p.totalAmount)}</td></tr>} />
         </Card>
         <Signatures labels={['Prepared by', 'Checked by', 'Approved by']} />
         <div className="no-print grid items-start gap-5 lg:grid-cols-2">

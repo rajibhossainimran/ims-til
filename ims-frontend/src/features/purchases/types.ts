@@ -12,6 +12,8 @@ export interface PurchaseRow {
 
 export interface PurchaseItem {
   id: number; itemId: number; sku: string; itemName: string; categoryName: string; unitId: number; unitName: string
+  /** The line's own supplier, or null for the purchase's; supplierName is who it was bought from either way. */
+  supplierId: number | null; supplierName: string
   quantity: number; baseQuantity: number; baseUnitName: string; unitPrice: number; lineTotal: number
   batchNo: string | null; expiryDate: string | null; remarks: string | null; serialNumbers: string[]
 }

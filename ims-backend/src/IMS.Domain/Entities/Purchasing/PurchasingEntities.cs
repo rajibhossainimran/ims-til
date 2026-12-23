@@ -79,6 +79,10 @@ namespace IMS.Domain.Entities.Purchasing
         public long UnitId { get; set; }
         public Unit Unit { get; set; } = null!;
 
+        /// <summary>Who this line was bought from; empty means the purchase's supplier.</summary>
+        public long? SupplierId { get; set; }
+        public Supplier? Supplier { get; set; }
+
         public decimal Quantity { get; set; }
 
         /// <summary>Base units per purchase unit at the time of entry.</summary>

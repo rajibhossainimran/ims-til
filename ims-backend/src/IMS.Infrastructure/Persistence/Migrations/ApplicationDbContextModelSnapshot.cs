@@ -1204,6 +1204,9 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<long?>("SupplierId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("UnitId")
                         .HasColumnType("bigint");
 
@@ -1216,6 +1219,8 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.HasIndex("ItemId");
 
                     b.HasIndex("PurchaseId");
+
+                    b.HasIndex("SupplierId");
 
                     b.HasIndex("UnitId");
 
@@ -2048,6 +2053,11 @@ namespace IMS.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("IMS.Domain.Entities.Purchasing.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("IMS.Domain.Entities.Catalog.Unit", "Unit")
                         .WithMany()
                         .HasForeignKey("UnitId")
@@ -2057,6 +2067,8 @@ namespace IMS.Infrastructure.Persistence.Migrations
                     b.Navigation("Item");
 
                     b.Navigation("Purchase");
+
+                    b.Navigation("Supplier");
 
                     b.Navigation("Unit");
                 });

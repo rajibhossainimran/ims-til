@@ -49,7 +49,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
         {
             var query = _context.Purchases.AsNoTracking();
             if (request.Status != null) query = query.Where(p => p.Status == request.Status);
-            if (request.SupplierId != null) query = query.Where(p => p.SupplierId == request.SupplierId);
+            if (request.SupplierId != null) query = query.Where(p => p.SupplierId == request.SupplierId || p.Items.Any(i => i.SupplierId == request.SupplierId));
             if (request.ProjectStoreId != null) query = query.Where(p => p.ProjectStoreId == request.ProjectStoreId);
             if (request.Project != null) query = query.Where(p => (p.ProjectStoreId != null) == request.Project);
             if (request.From != null) query = query.Where(p => p.PurchaseDate >= request.From);
@@ -59,6 +59,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                 var search = request.Search.Trim().ToLower();
                 query = query.Where(p => p.ReferenceNo.ToLower().Contains(search)
                     || p.Supplier.Name.ToLower().Contains(search)
+                    || p.Items.Any(i => i.Supplier != null && i.Supplier.Name.ToLower().Contains(search))
                     || (p.SupplierInvoiceNo != null && p.SupplierInvoiceNo.ToLower().Contains(search)));
             }
 
@@ -159,6 +160,8 @@ namespace IMS.Application.Features.Purchasing.Purchases.Queries
                         CategoryName = i.Item.Category.Name,
                         UnitId = i.UnitId,
                         UnitName = i.Unit.Name,
+                        SupplierId = i.SupplierId,
+                        SupplierName = i.Supplier != null ? i.Supplier.Name : p.Supplier.Name,
                         Quantity = i.Quantity,
                         BaseQuantity = i.BaseQuantity,
                         BaseUnitName = i.Item.BaseUnit.Name,

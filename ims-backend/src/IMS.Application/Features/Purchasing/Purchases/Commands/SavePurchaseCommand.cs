@@ -30,6 +30,9 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
     {
         public long ItemId { get; set; }
         public long UnitId { get; set; }
+
+        /// <summary>Bought from another supplier than the purchase's; empty for the purchase's supplier.</summary>
+        public long? SupplierId { get; set; }
         public decimal Quantity { get; set; }
         public decimal UnitPrice { get; set; }
         public string? BatchNo { get; set; }
@@ -179,6 +182,7 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                     var label = newLine != null ? (await _context.Items.AsNoTracking().Where(x => x.Id == newLine.ItemId).Select(x => x.Name).FirstOrDefaultAsync(cancellationToken) ?? $"Line {i + 1}") : (oldLine?.Item?.Name ?? $"Line {i + 1}");
                     AddChange($"{label} quantity", oldLine?.Quantity.ToString(), newLine?.Quantity.ToString());
                     AddChange($"{label} unit price", oldLine?.UnitPrice.ToString(), newLine?.UnitPrice.ToString());
+                    AddChange($"{label} supplier", (oldLine?.SupplierId ?? oldSupplierId)?.ToString(), (newLine?.SupplierId ?? (newLine != null ? purchase.SupplierId : null))?.ToString());
                 }
 
                 if (changes.Count > 0)
@@ -218,8 +222,23 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                 .Where(i => itemIds.Contains(i.Id))
                 .ToDictionaryAsync(i => i.Id, cancellationToken);
 
+            // A line's own supplier must be active; the same as the purchase's is kept as empty.
+            var lineSuppliers = request.Items.Where(l => l.SupplierId != null && l.SupplierId != request.SupplierId)
+                .Select(l => l.SupplierId!.Value).Distinct().ToList();
+            var active = await _context.Suppliers.AsNoTracking().Where(s => lineSuppliers.Contains(s.Id) && s.IsActive)
+                .Select(s => s.Id).ToListAsync(cancellationToken);
+            var missing = request.Items.Select((l, i) => (Line: l, Number: i + 1))
+                .FirstOrDefault(x => x.Line.SupplierId != null && x.Line.SupplierId != request.SupplierId && !active.Contains(x.Line.SupplierId.Value));
+            if (missing.Line != null)
+                throw new BadRequestException($"Line {missing.Number}: the supplier does not exist or is inactive.");
+
             var serials = new HashSet<(long, string)>();
-            return request.Items.Select((line, index) => BuildLine(line, index + 1, items, serials)).ToList();
+            return request.Items.Select((line, index) =>
+            {
+                var built = BuildLine(line, index + 1, items, serials);
+                built.SupplierId = line.SupplierId == request.SupplierId ? null : line.SupplierId;
+                return built;
+            }).ToList();
         }
 
         private static PurchaseItem BuildLine(

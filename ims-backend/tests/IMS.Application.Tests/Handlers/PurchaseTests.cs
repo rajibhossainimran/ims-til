@@ -156,6 +156,7 @@ namespace IMS.Application.Tests.Handlers
             Assert.Equal(PurchaseStatus.Approved, await Decide(id));
             await Assert.ThrowsAsync<BadRequestException>(() => Decide(id));
             Assert.Equal(3, _context.ApprovalHistories.Count());
+            Assert.Single(_context.StockLots.Where(l => l.PurchaseItem!.PurchaseId == id));
         }
 
         [Fact]

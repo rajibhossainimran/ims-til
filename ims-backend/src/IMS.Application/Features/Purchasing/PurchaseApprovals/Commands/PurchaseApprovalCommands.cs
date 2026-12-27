@@ -117,6 +117,8 @@ namespace IMS.Application.Features.Purchasing.PurchaseApprovals.Commands
             }
 
             await _context.SaveChangesAsync(cancellationToken);
+            if (purchase.Status == PurchaseStatus.Approved)
+                await _stock.PostAsync(purchase, cancellationToken);
             return purchase.Status;
         }
     }

@@ -17,11 +17,13 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
     {
         private readonly IApplicationDbContext _context;
         private readonly ICurrentUserService _currentUser;
+        private readonly PurchaseStockPoster _stock;
 
-        public DispatchPurchaseCommandHandler(IApplicationDbContext context, ICurrentUserService currentUser)
+        public DispatchPurchaseCommandHandler(IApplicationDbContext context, ICurrentUserService currentUser, PurchaseStockPoster stock)
         {
             _context = context;
             _currentUser = currentUser;
+            _stock = stock;
         }
 
         public async Task Handle(DispatchPurchaseCommand request, CancellationToken cancellationToken)
@@ -30,11 +32,17 @@ namespace IMS.Application.Features.Purchasing.Purchases.Commands
                 ?? throw new NotFoundException(nameof(Purchase), request.Id);
             if (purchase.Status != PurchaseStatus.Approved)
                 throw new BadRequestException("Only an approved purchase can be dispatched.");
-            purchase.Status = PurchaseStatus.Dispatched;
-            purchase.DispatchedAt = DateTime.UtcNow;
-            purchase.DispatchedBy = _currentUser.UserId;
-            purchase.Version++;
-            await _context.SaveChangesAsync(cancellationToken);
+            await _context.ExecuteInTransactionAsync(async () =>
+            {
+                // Backfills purchases that were approved before the automatic final-approval posting fix.
+                await _stock.PostAsync(purchase, cancellationToken);
+                purchase.Status = PurchaseStatus.Dispatched;
+                purchase.DispatchedAt = DateTime.UtcNow;
+                purchase.DispatchedBy = _currentUser.UserId;
+                purchase.Version++;
+                await _context.SaveChangesAsync(cancellationToken);
+                return true;
+            }, cancellationToken);
         }
     }
 

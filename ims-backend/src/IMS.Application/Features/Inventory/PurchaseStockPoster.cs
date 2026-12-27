@@ -21,16 +21,31 @@ namespace IMS.Application.Features.Inventory
 
         public async Task PostAsync(Purchase purchase, CancellationToken cancellationToken)
         {
-            var main = purchase.ProjectStoreId != null
-                ? await _context.Stores.SingleAsync(s => s.Id == purchase.ProjectStoreId && s.Type == StoreType.Project, cancellationToken)
-                : await _context.Stores.SingleAsync(s => s.Type == StoreType.Main, cancellationToken);
-            var lines = await _context.PurchaseItems
+            var purchaseItemIds = await _context.PurchaseItems
                 .Where(i => i.PurchaseId == purchase.Id)
                 .OrderBy(i => i.Id)
                 .ToListAsync(cancellationToken);
+            if (purchaseItemIds.Count == 0)
+                return;
+
+            var postedIds = await _context.StockLots
+                .Where(l => l.PurchaseItemId != null)
+                .Select(l => l.PurchaseItemId!.Value)
+                .Where(id => purchaseItemIds.Select(i => i.Id).Contains(id))
+                .ToHashSetAsync(cancellationToken);
+            var lines = purchaseItemIds
+                .Select((line, index) => (Line: line, Index: index))
+                .Where(x => !postedIds.Contains(x.Line.Id))
+                .ToList();
+            if (lines.Count == 0)
+                return;
+
+            var main = purchase.ProjectStoreId != null
+                ? await _context.Stores.SingleAsync(s => s.Id == purchase.ProjectStoreId && s.Type == StoreType.Project, cancellationToken)
+                : await _context.Stores.SingleAsync(s => s.Type == StoreType.Main, cancellationToken);
 
             var movements = new List<StockMovement>();
-            foreach (var (line, index) in lines.Select((line, index) => (line, index)))
+            foreach (var (line, originalIndex) in lines)
             {
                 var repeated = await _context.ItemSerials
                     .Where(s => s.ItemId == line.ItemId && line.SerialNumbers.Contains(s.SerialNo))
@@ -41,7 +56,7 @@ namespace IMS.Application.Features.Inventory
 
                 var lot = new StockLot
                 {
-                    LotNo = $"{purchase.ReferenceNo}-{index + 1:D3}",
+                    LotNo = $"{purchase.ReferenceNo}-{originalIndex + 1:D3}",
                     ItemId = line.ItemId,
                     Source = StockLotSource.Purchase,
                     PurchaseItemId = line.Id,

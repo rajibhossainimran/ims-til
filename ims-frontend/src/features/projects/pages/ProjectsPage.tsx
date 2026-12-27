@@ -1,17 +1,19 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Pencil, Plus, Send, ShoppingCart } from 'lucide-react'
 import { APP_ROUTES as R } from '@/app/config/constants'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { ActiveBadge, Badge, Card, Empty, Loaded, PageHeader } from '@/components/ui/display'
+import { ActiveBadge, Badge, Card, Empty, Loaded, PageHeader, StatusBadge, Table } from '@/components/ui/display'
 import { Checkbox, Field, Input, MultiPicker, Select } from '@/components/ui/form'
 import { StoreStock } from '@/features/stock/pages/StockPages'
 import { useAction, useGet, useLookups } from '@/hooks/useApi'
 import { usePermissions } from '@/hooks/usePermissions'
 import { api } from '@/shared/api/client'
-import { fmtMoney } from '@/shared/lib/utils'
 import { DuplicateWarning } from '@/components/common/DuplicateWarning'
+import { fmtDate, fmtMoney } from '@/shared/lib/utils'
+import type { Paged } from '@/shared/types'
+import type { PurchaseRow } from '@/features/purchases/types'
 
 interface Member { id: number; name: string; departmentName: string | null; isActive: boolean }
 interface Project { id: number; code: string; name: string; isActive: boolean; members: Member[]; itemCount: number; stockValue: number }
@@ -62,11 +64,31 @@ export function ProjectsPage() {
             </div>
           </Card>
           <StoreStock key={current.id} storeId={current.id} storeName={current.name} />
+          <ProjectPurchases project={current} />
         </>
       }}</Loaded>
       {editing && <ProjectDialog project={editing === 'new' ? null : editing} projects={query.data ?? []} onClose={() => setEditing(null)}
         onSaved={(id) => setParams({ project: String(id) })} />}
     </>
+  )
+}
+
+function ProjectPurchases({ project }: { project: Project }) {
+  const query = useGet<Paged<PurchaseRow>>('/purchases', { projectStoreId: project.id, pageNumber: 1, pageSize: 5 })
+  return (
+    <Card className="mt-5" flush title="Recent project purchases"
+      actions={<LinkButton size="sm" variant="outline" to={`${R.PROJECT_PURCHASES}?projectStoreId=${project.id}`}>View all</LinkButton>}>
+      <Loaded query={query}>{(data) => <Table rows={data.items} rowKey={(p) => p.id}
+        empty={<Empty title="No purchases for this project" />}
+        columns={[
+          { header: 'Reference', cell: (p) => <Link to={`${R.PROJECT_PURCHASES}/${p.id}`} className="font-semibold text-brand hover:underline">{p.referenceNo}</Link> },
+          { header: 'Date', cell: (p) => fmtDate(p.purchaseDate) },
+          { header: 'Supplier', cell: (p) => p.supplierName },
+          { header: 'Lines', num: true, cell: (p) => p.itemCount },
+          { header: 'Amount', num: true, cell: (p) => `৳ ${fmtMoney(p.totalAmount)}` },
+          { header: 'Status', cell: (p) => <StatusBadge status={p.status} /> },
+        ]} />}</Loaded>
+    </Card>
   )
 }
 

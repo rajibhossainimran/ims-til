@@ -35,7 +35,7 @@ export function PurchasesPage({ project = false }: { project?: boolean }) {
   const base = project ? R.PROJECT_PURCHASES : R.PURCHASES
   const [params] = useSearchParams()
   const [search, setSearch] = useState('')
-  const [filters, setFilters] = useState({ status: params.get('status') ?? '', supplierId: '', projectStoreId: '', from: '', to: '' })
+  const [filters, setFilters] = useState({ status: params.get('status') ?? '', supplierId: '', projectStoreId: params.get('projectStoreId') ?? '', from: '', to: '' })
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = usePageSize(project ? 'project-purchases' : 'purchases')
   const [viewing, setViewing] = useState<number | null>(null)
@@ -59,7 +59,7 @@ export function PurchasesPage({ project = false }: { project?: boolean }) {
   return (
     <>
       <PageHeader title={project ? 'Project purchases' : 'Purchases'}
-        description={project ? 'Purchases for a project. When approved the stock is added to the project, not to the main store.' : 'Enter a purchase, submit it, and stock is added when the last approver accepts.'}
+        description={project ? 'Purchases for a project. After dispatch and receipt, stock is added to the project, not to the main store.' : 'Enter a purchase, submit it, and stock is added after approval, dispatch, and receipt.'}
         actions={<>
           <Button variant="outline" icon={<FileSpreadsheet className="size-4" />} loading={exportAll.isPending} onClick={() => exportAll.mutate(undefined)}>Excel</Button>
           {can('PURCHASE', 'CREATE') && <LinkButton to={`${base}/new`} icon={<Plus className="size-4" />}>{project ? 'New project purchase' : 'New purchase'}</LinkButton>}

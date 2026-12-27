@@ -102,7 +102,9 @@ export function StoreStock({ storeId, storeName, isMain }: { storeId: number; st
   const { categories } = useLookups()
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState('')
-  const [inStockOnly, setInStockOnly] = useState(!params.get('low'))
+  // Project stock is often empty before its first purchase is received. Show the
+  // catalog with zero balances there so the page is not an unexplained blank.
+  const [inStockOnly, setInStockOnly] = useState(!!isMain && !params.get('low'))
   const [lowOnly, setLowOnly] = useState(!!params.get('low'))
   const [page, setPage] = useState(1)
   const [detail, setDetail] = useState<StockItem | null>(null)
